@@ -1,0 +1,36 @@
+{
+  "$schema": "https://recomp.fyi/schema/v1.json",
+  "game": "Too Human",
+  "wikidata": "Q257507",
+  "system": "Xbox 360",
+  "type": "recomp",
+  "project": "Too Human Recomp",
+  "status": "in-progress",
+  "targets": [
+    "Linux"
+  ],
+  "toolchain": "ReXGlue",
+  "approach": "Static recompilation of the Xbox 360 PowerPC executable to native Linux x86-64 using ReXGlue and Vulkan.",
+  "original": {
+    "region": "USA"
+  },
+  "launchers": [],
+  "maintainers": [
+    {
+      "name": "thextictac",
+      "link": "https://github.com/thextictac"
+    }
+  ],
+  "help": [
+    "Vulkan rendering and Xenos GPU emulation",
+    "Xbox 360 runtime and kernel compatibility",
+    "Reverse engineering unresolved guest functions"
+  ],
+  "links": [
+    {
+      "label": "Development log",
+      "url": "https://github.com/thextictac/Too-Human-Recomp/blob/main/DEVLOG.md"
+    }
+  ],
+  "notes": "Native Linux executable builds and boots with Vulkan and audio initialization. Rendering and guest runtime compatibility remain in development; not yet playable. Requires a user-provided copy of the original game."
+}
