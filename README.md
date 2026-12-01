@@ -64,17 +64,9 @@ These commands describe the intended workflow; a clean build on another machine 
 - [Recompilation manifest](port/toohuman_manifest.toml) — ReXGlue configuration and manually identified guest functions.
 - [Project metadata](.recomp.json) — recompilation directory listing metadata.
 
-## Contributing
+## Contributions
 
-Technical contributions and reproducible bug reports are welcome, particularly in these areas:
-
-- Xenos GPU emulation, Vulkan rendering, missing environment geometry and character textures.
-- Audio playback and Xbox 360 audio compatibility.
-- Xbox 360 kernel, synchronization and runtime compatibility.
-- PowerPC function discovery and reverse engineering.
-- Portable build tooling and testing.
-
-Please include relevant logs, environment details and reproduction steps when reporting an issue. Do not upload original game files, extracted assets or disc images.
+The project is not accepting outside contributions or pull requests at this time.
 
 ## Legal and distribution
 
