@@ -16,13 +16,15 @@ The goal is to bring Too Human to modern PCs as a native application, starting w
 | --- | --- |
 | Static recompilation and code generation | Working |
 | Native Linux executable | Builds and launches |
-| Audio initialization | Working |
-| Vulkan/Xenos graphics initialization | Working, rendering incomplete |
-| Boot and guest runtime | Partial; hangs and faults remain |
-| Gameplay | Not yet verified |
+| Audio playback | Not working |
+| Intro / attract video | Working |
+| Start screen | Working |
+| In-game loading | Reaches gameplay |
+| Character rendering | Partial; character textures are incomplete |
+| Environment rendering | Not working |
 | Windows and other platforms | Untested |
 
-The current build can initialize its native window, audio and graphics systems, but rendering and guest runtime issues prevent normal gameplay. There is no playable release at this stage.
+The current build plays the initial attract video, displays the start screen, and loads into the game. The player character is visible but only partially textured, the environment does not render, and audio is not working. There is no playable release at this stage.
 
 ## Building from source
 
@@ -66,7 +68,8 @@ These commands describe the intended workflow; a clean build on another machine 
 
 Technical contributions and reproducible bug reports are welcome, particularly in these areas:
 
-- Xenos GPU emulation, Vulkan rendering and presentation.
+- Xenos GPU emulation, Vulkan rendering, missing environment geometry and character textures.
+- Audio playback and Xbox 360 audio compatibility.
 - Xbox 360 kernel, synchronization and runtime compatibility.
 - PowerPC function discovery and reverse engineering.
 - Portable build tooling and testing.
