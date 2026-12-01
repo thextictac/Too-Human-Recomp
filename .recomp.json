@@ -24,7 +24,8 @@
   "help": [
     "Vulkan rendering and Xenos GPU emulation",
     "Xbox 360 runtime and kernel compatibility",
-    "Reverse engineering unresolved guest functions"
+    "Reverse engineering unresolved guest functions",
+    "Xbox 360 audio playback compatibility"
   ],
   "links": [
     {
@@ -32,5 +33,5 @@
       "url": "https://github.com/thextictac/Too-Human-Recomp/blob/main/DEVLOG.md"
     }
   ],
-  "notes": "Native Linux executable builds and boots with Vulkan and audio initialization. Rendering and guest runtime compatibility remain in development; not yet playable. Requires a user-provided copy of the original game."
+  "notes": "Native Linux executable builds, plays the initial attract video, displays the start screen and loads into the game. Audio is not working, the environment is not rendered, and the player character is only partially textured. Not yet playable; requires a user-provided copy of the original game."
 }
