@@ -1671,3 +1671,22 @@ and a fresh cold boot per trial.
   already yields on contention.
 - The diagnostic was removed and the SDK rebuilt; installed libraries match
   the audio-pacing build. No patch change from this session.
+
+## Session 39 — 2026-12-02 (menu state and keystroke path)
+
+- Captured the full title/menu flow on `:99` with a file-driven controller:
+  the "Press START" screen and the main menu both render completely (TOO HUMAN
+  logo, menu items, textured background, portrait). Start opens the menu;
+  D-pad moves the highlight; "No Character Selected" remains, and Start
+  Campaign / Create Character do not transition on A/X/Y/Start with gamepad
+  input alone — matching the disabled-item finding in session 29.
+- **Keystroke injection is no longer fatal**: previously enabling
+  `TOOHUMAN_KEYSTROKE=1` stalled boot 3/3 times. With the ring-state boot fix
+  in place, 8/8 cold boots succeeded with it enabled, zero faults. This
+  re-opens the XAM keystroke/name-entry path that was unusable before. A
+  keystroke is forwarded for the A button; D-pad continues through
+  `XamInputGetState`. Selecting Create Character with the A keystroke still
+  left the menu in this test, so the remaining blocker is save/profile state
+  or a non-A confirm in that flow.
+- Full menu capture: `/tmp/kilo/after_start.png`; title screen:
+  `/tmp/kilo/keystroke_create.png`.
