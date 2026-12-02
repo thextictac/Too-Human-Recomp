@@ -1657,3 +1657,17 @@ and a fresh cold boot per trial.
   calls, 50× spinlock spike) around the transition leaves the render path with
   too few workers. Resolving it needs guest-side identification of those
   threads rather than more SDK flag sweeps.
+
+## Session 38 — 2026-12-02 (identified the guest spin loop)
+
+- Added an env-gated spinlock diagnostic (`TOOHUMAN_SPIN_DIAG`, since reverted)
+  logging lock address and guest LR for `KfAcquireSpinLock`. The late-game hot
+  loop is `lock=0x400FB484` (`dev+11012`, the D3D device's ring lock) with
+  `lr=0x82746778`. Generated code maps that LR to `sub_82746738`, the driver's
+  ring-submit routine: it acquires `[dev+11012]`, checks `[dev+11008]`, writes
+  a command plus `sub_827460E0` (write-pointer update), then releases. The
+  caller (`sub_82764278`) invokes it in a tight loop, so the late-game state is
+  a rapid submit/ring-space wait, not an SDK lock bug — the SDK spinlock
+  already yields on contention.
+- The diagnostic was removed and the SDK rebuilt; installed libraries match
+  the audio-pacing build. No patch change from this session.
