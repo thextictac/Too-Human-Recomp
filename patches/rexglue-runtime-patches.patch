@@ -136,21 +136,23 @@ index 4ce4f9b9..e50f6cb4 100644
    REX_STUB(name)              \
    static rex::ppc::detail::PPCFuncRegistrar _ppc_reg_##name(#name, &name);
 diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
-index 20a2cd84..52010685 100644
+index 20a2cd84..105a8afb 100644
 --- a/src/audio/sdl/sdl_audio_driver.cpp
 +++ b/src/audio/sdl/sdl_audio_driver.cpp
-@@ -11,7 +11,10 @@
+@@ -11,7 +11,12 @@
 
  #include <algorithm>
  #include <array>
 +#include <cmath>
++#include <chrono>
 +#include <cstdlib>
  #include <cstring>
 +#include <fstream>
++#include <thread>
 
  #include <rex/assert.h>
  #include <rex/audio/conversion.h>
-@@ -20,6 +23,7 @@
+@@ -20,6 +25,7 @@
  #include <rex/audio/sdl/sdl_audio_driver.h>
  #include <rex/cvar.h>
  #include <rex/dbg.h>
@@ -158,7 +160,7 @@ index 20a2cd84..52010685 100644
  #include <rex/logging.h>
  #include <rex/perf/counter.h>
  #include <SDL3/SDL.h>
-@@ -37,6 +41,10 @@ SDLAudioDriver::~SDLAudioDriver() {
+@@ -37,6 +43,10 @@ SDLAudioDriver::~SDLAudioDriver() {
  }
 
  bool SDLAudioDriver::Initialize() {
@@ -169,7 +171,7 @@ index 20a2cd84..52010685 100644
    // Set audio category for proper OS audio handling
    SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
 
-@@ -51,12 +59,18 @@ bool SDLAudioDriver::Initialize() {
+@@ -51,12 +61,18 @@ bool SDLAudioDriver::Initialize() {
 
    SDL_AudioSpec desired_spec = {};
    SDL_AudioSpec obtained_spec = {};
@@ -192,7 +194,7 @@ index 20a2cd84..52010685 100644
    if (!sdl_stream_) {
      REXAPU_ERROR("SDL_OpenAudioDeviceStream() failed: {}", SDL_GetError());
      return false;
-@@ -73,26 +87,6 @@ bool SDLAudioDriver::Initialize() {
+@@ -73,26 +89,6 @@ bool SDLAudioDriver::Initialize() {
      obtained_spec = desired_spec;
    }
 
@@ -219,7 +221,7 @@ index 20a2cd84..52010685 100644
    // The endpoint layout decides which mix the callback runs, and it is the
    // first thing worth knowing when a report says the balance is wrong on one
    // speaker setup and right on another.
-@@ -109,6 +103,62 @@ bool SDLAudioDriver::Initialize() {
+@@ -109,6 +105,62 @@ bool SDLAudioDriver::Initialize() {
    return true;
  }
 
@@ -282,7 +284,7 @@ index 20a2cd84..52010685 100644
  void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
    const auto input_frame = memory_->TranslateVirtual<float*>(frame_ptr);
    float* output_frame;
-@@ -122,7 +172,36 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
+@@ -122,7 +174,36 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
      }
    }
 
@@ -320,6 +322,25 @@ index 20a2cd84..52010685 100644
 
    static uint32_t sdl_submit_count = 0;
    if (sdl_submit_count < 10) {
+@@ -178,7 +259,18 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
+   const StereoFold fold = GetStereoFold();
+   const SurroundMix mix = GetSurroundMix();
+   const float gain = GetOutputGain();
++  // ALSA's "null" PCM has no hardware timing, so SDL can drive this callback
++  // as fast as the CPU allows. The guest then submits audio far faster than
++  // real time and the callback thread burns a full core, starving gameplay.
++  // Pace each 256-sample chunk to wall time when the null device is selected.
++  static const bool pd_pace_null_audio = []() {
++    const char* device = std::getenv("SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE");
++    return device && std::strcmp(device, "null") == 0;
++  }();
+   while (additional_amount > 0) {
++    if (pd_pace_null_audio) {
++      std::this_thread::sleep_for(std::chrono::microseconds(5330));
++    }
+     static uint32_t sdl_callback_count = 0;
+     std::unique_lock<std::mutex> guard(driver->frames_mutex_);
+     if (driver->frames_queued_.empty()) {
 diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
 index 11b83bea..132a16d7 100644
 --- a/src/audio/xma_context.cpp

@@ -1606,3 +1606,27 @@ Chased the remaining ~30–40% first-attempt boot stall.
   binds in this scene) and why it triples frame time; rendering correctness
   (black void / flat mannequin) remains the larger unresolved issue from
   session 27.
+
+## Session 36 — 2026-12-02 (frame-rate ramp: audio pacing helps)
+
+- Verified gameplay binds valid DXT1 textures with plausible block data
+  (`TOOHUMAN_TEX_LOG` shows format 18, bases ~0x11ea…/0x1d03…); the flat
+  mannequin is still a shader/lighting issue, not missing texture binds.
+  File telemetry shows the expected gameplay archives plus
+  `w04_scene00_pers_tex.zzz.gz` and `Argon_720p5994_DD.wmv` opening.
+- Profiled the 60→10 fps ramp. RSS plateaus (~1.14 GB, no leak), GPU is idle
+  (44 °C / 38 %), CPU has 16 cores, but three threads saturate: game loop, one
+  guest thread, and the SDL audio thread. The drop correlates within ~3 s with
+  a wave of `ExTerminateThread` calls and a 50× spike in
+  `KfAcquireSpinLock`/`KfReleaseSpinLock` (9→453 per 10 s), while
+  `RtlEnter/LeaveCriticalSection` halves. Looks like UE3 worker-thread
+  teardown after level load, not a swapchain or allocation problem.
+- **Improvement**: ALSA's `null` PCM has no hardware timing, so SDL's audio
+  callback was spinning at 100% CPU and the guest submitted audio far faster
+  than real time. `SDLAudioDriver::SDLCallback` now sleeps ~5.33 ms per
+  256-sample chunk when `SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=null`. Audio
+  thread CPU dropped from ~100% to ~1%, and the frame-rate plateau is delayed
+  from ~30 s to ~70 s (30 fps sustained for the first ~1500 frames instead of
+  ~600). The later ramp still exists, so guest-side work remains the limit.
+- SDK patch regenerated and verified; the change is scoped to the null-audio
+  path used by `run_game_virtual.sh`, so headset/default sinks are unaffected.
