@@ -1574,3 +1574,35 @@ Chased the remaining ~30–40% first-attempt boot stall.
 - Patched SDK source re-exported to `patches/rexglue-runtime-patches.patch`
   (both checkouts). Installed libraries rebuilt and verified; no game-side
   binary change was needed.
+
+## Session 35 — 2026-12-02 (game state, input, frame-rate profile)
+
+- Rechecked the "class-selection room" with the documented rendering flags
+  (`--clear_memory_page_state=false --gpu_allow_invalid_fetch_constants=true
+  --occlusion_query_enable=true`). It is actually the in-game scene: boot plays
+  the logos, then the Nietzsche loading quote, then the armored character on a
+  tiled floor in a black void — pixel-identical to `xlib_gameplay2.png` from
+  session 26, which was confirmed as campaign gameplay.
+- File-driven virtual controller input reaches the guest with the new boot fix:
+  `VIRTINPUT` lines show the button/axis values, and left-stick right rotates
+  the character (captures `test_lstick_right.png` etc.). A/A+B/Start/LB/RB/X/Y
+  pulses do not change the visible scene or stop presentation; with the boot
+  race fixed, A presses no longer fault-loop. Presentation stays alive (>59k
+  write-pointer updates, zero faults in idle runs).
+- **Frame-rate finding**: `TOOHUMAN_FRAME_LOG` shows a reproducible ramp.
+  Boot/intro/menu present at 60 fps (63 swaps / 2 s), then over roughly 10–20 s
+  the frame time climbs from ~33 ms to ~98 ms and plateaus at ~10 fps
+  (21 swaps / 2 s). RSS plateaus at ~1.14 GB (no leak), GPU is at 44 °C / 38 %
+  with no throttling, and per-thread CPU shows the game loop, one guest thread
+  and the SDL audio thread at ~100% each on a 16-core machine.
+- Ruled out: queued `UpdateWritePointer` (same ramp with and without it),
+  `--mnk_mode`, `--vulkan_allow_present_mode_immediate=true`, active vs idle
+  controller input, and SDL audio backend choice (`SDL_AUDIODRIVER=disk` and
+  `dummy` both prevent boot; ALSA `null` is the only working process-scoped
+  option). The frame-time plateaus are exact vsync multiples (2 and 6), but
+  changing present mode does not help, so the bottleneck is guest/render work,
+  not swapchain pacing.
+- Next: identify what guest work starts ~30 s in (likely game logic/texture
+  binds in this scene) and why it triples frame time; rendering correctness
+  (black void / flat mannequin) remains the larger unresolved issue from
+  session 27.
