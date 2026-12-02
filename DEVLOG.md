@@ -1630,3 +1630,30 @@ Chased the remaining ~30–40% first-attempt boot stall.
   ~600). The later ramp still exists, so guest-side work remains the limit.
 - SDK patch regenerated and verified; the change is scoped to the null-audio
   path used by `run_game_virtual.sh`, so headset/default sinks are unaffected.
+
+## Session 37 — 2026-12-02 (frame-rate ramp: eliminated causes)
+
+Follow-up after the audio-pacing improvement. All tests used the virtual
+display with the file-driven controller, default rendering flags unless noted,
+and a fresh cold boot per trial.
+
+- `--vsync=false`: frames stay at ~33 ms through frame ~2100 instead of ~1800,
+  but the session still reaches the same ~98 ms plateau (10 fps). The plateau
+  is therefore not a vsync/swapchain pacing artifact.
+- Keeping the Xvfb window focused every 2 s (`xdotool windowfocus`) did not
+  prevent the ramp — not focus/idle detection.
+- Temporarily removing `scene00_hologram_wmv.wmv` and
+  `Argon_720p5994_DD.wmv` from `extracted/Video` did not change the ramp;
+  both files were restored afterwards. Not cutscene playback.
+- `--clear_memory_page_state=false` did not change the ramp (retested with
+  audio pacing in place). Not the per-frame page-state refresh.
+- Continuous gentle left-stick movement for 90 s (zero faults) did not change
+  the ramp. Not an idle/autopause state.
+- Audio pacing remains useful: the SDL audio thread drops from ~100% to ~1%
+  CPU and the 30 fps region lasts ~70 s instead of ~30 s, but a guest-side
+  state change around that point still triples frame time. RSS stays flat at
+  ~1.14 GB, GPU remains at 44 °C / 38 %, and no CPU throttling is present.
+- Remaining hypothesis: UE3 worker-thread teardown (12 `ExTerminateThread`
+  calls, 50× spinlock spike) around the transition leaves the render path with
+  too few workers. Resolving it needs guest-side identification of those
+  threads rather than more SDK flag sweeps.
