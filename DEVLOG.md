@@ -1690,3 +1690,9 @@ and a fresh cold boot per trial.
   or a non-A confirm in that flow.
 - Full menu capture: `/tmp/kilo/after_start.png`; title screen:
   `/tmp/kilo/keystroke_create.png`.
+
+- Follow-up: typing a name with `xdotool type --window` after selecting Create
+  Character produced no visible change and left the menu selection on Start
+  Campaign; no save files appeared under `port/userdata`. XAM text input is not
+  reachable through XSendEvent on the headless display, so name entry remains
+  blocked there.
