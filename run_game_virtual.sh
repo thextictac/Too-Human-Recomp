@@ -40,4 +40,14 @@ export DISPLAY="$display"
 export SDL_VIDEO_DRIVER=x11
 export SDL_AUDIODRIVER=alsa
 export SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=null
-"$repo_dir/run_game_reliable.sh" "$@"
+# launch.py expects the optional duration before game flags. Insert 0 when the
+# caller gave only flags (or nothing).
+if [ "$#" -eq 0 ] || [ "${1#-}" != "$1" ]; then
+  set -- 0 "$@"
+fi
+duration=$1
+shift
+# On the virtual display, FIFO presentation only adds latency: with vsync off
+# the ~33ms region lasted ~20s longer before the guest-side ramp. Explicit
+# --vsync flags from the caller come later and win.
+"$repo_dir/run_game_reliable.sh" "$duration" --vsync=false "$@"

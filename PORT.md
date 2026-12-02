@@ -16,7 +16,9 @@ the desktop display and the system's default audio sink are untouched:
 ./run_game_virtual.sh          # Xvfb :99, audio to ALSA null
 ```
 
-`TOOHUMAN_VDISPLAY` selects the virtual display (default `:99`). Do not set
+`TOOHUMAN_VDISPLAY` selects the virtual display (default `:99`). The wrapper
+passes `--vsync=false` because FIFO presentation only adds latency on Xvfb;
+pass an explicit `--vsync=true` after the duration to override it. Do not set
 `SDL_AUDIODRIVER=dummy`: the guest audio worker needs a timed device and stalls
 boot when SDL does not drive callbacks.
 
