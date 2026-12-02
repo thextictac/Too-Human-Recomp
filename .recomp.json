@@ -28,5 +28,5 @@
       "url": "https://github.com/thextictac/Too-Human-Recomp/blob/main/DEVLOG.md"
     }
   ],
-  "notes": "Native Linux executable builds, plays the initial attract video, displays the start screen and loads into the game. Audio is not working, the environment is not rendered, and the player character is only partially textured. Not yet playable; requires a user-provided copy of the original game. Outside contributions are not currently being accepted."
+  "notes": "Experimental native Linux build reaches the intro, title screen, main menu and a partially rendered campaign scene. Boot reliability and startup/menu audio have improved. Gameplay rendering, character creation, saves and sustained performance remain unresolved; no playable release. Requires a user-provided copy of the original game. Outside contributions are not currently accepted."
 }
