@@ -16,8 +16,16 @@ import time
 
 SWAP_REPORT = re.compile(rb"VdSwap rate: (\d+) swaps")
 FAULT = b"Unhandled guest access violation"
+PM4_INDIRECT_FAIL = b"INDIRECT RINGBUFFER: Failed to execute packet"
+PM4_TYPE0_OVERFLOW = b"ExecutePacketType0 overflow"
 BOOT_REPORTS = 5
 MIN_SWAPS = 10
+# A stalled boot decodes garbage PM4 packets in a tight loop. Healthy boots emit
+# at most one benign indirect-packet failure and no type-0 overflows. Catching
+# the signature lets the retry launcher restart in seconds instead of waiting
+# out the full boot timeout.
+BOOT_PM4_FAIL_LIMIT = 3
+BOOT_TYPE0_LIMIT = 2
 PRESENTATION_TIMEOUT = 60
 LOGO_VIDEO = Path("Video/MSGS_Logo_whtFadeOut_720p30_5.1AUD.wmv")
 # Interleaved float32 in the standard 5.1 order at 48 kHz.
@@ -127,6 +135,8 @@ class BootLog:
         self.reports = 0
         self.last_swap = None
         self.faults = 0
+        self.pm4_failures = 0
+        self.type0_overflows = 0
 
     def read(self, now):
         try:
@@ -150,6 +160,8 @@ class BootLog:
             return
         lines, _, self.partial_line = (self.partial_line + data).rpartition(b"\n")
         self.faults += lines.count(FAULT)
+        self.pm4_failures += lines.count(PM4_INDIRECT_FAIL)
+        self.type0_overflows += lines.count(PM4_TYPE0_OVERFLOW)
         for report in SWAP_REPORT.finditer(lines):
             if self.last_swap is None or now - self.last_swap > 5:
                 self.reports = 0
@@ -242,6 +254,10 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
                 say(f"Guest fault loop detected ({log.faults} faults)")
                 return False, verified is not None
             if verified is None:
+                if (log.pm4_failures >= BOOT_PM4_FAIL_LIMIT or
+                        log.type0_overflows >= BOOT_TYPE0_LIMIT):
+                    say("PM4 ring decode failure — restarting boot attempt")
+                    return False, False
                 if log.reports >= BOOT_REPORTS and ready.exists() and log.faults == 0:
                     verified = now
                     say(f"Boot verified. Keeping PID {process.pid} running.")

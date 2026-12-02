@@ -8,16 +8,28 @@ failed starts and keeps the process that passes its startup check.
 
 ## Run the local build
 
+For automated or headless work, use the isolated runner. It puts the game on an
+Xvfb display and routes only the game's SDL audio to ALSA's `null` device, so
+the desktop display and the system's default audio sink are untouched:
+
 ```bash
-./run_game_reliable.sh
+./run_game_virtual.sh          # Xvfb :99, audio to ALSA null
 ```
+
+`TOOHUMAN_VDISPLAY` selects the virtual display (default `:99`). Do not set
+`SDL_AUDIODRIVER=dummy`: the guest audio worker needs a timed device and stalls
+boot when SDL does not drive callbacks.
+
+To play on the desktop with normal audio, run `./run_game_reliable.sh` instead.
 
 The launcher uses Python 3.11 or newer and X11/Xwayland. It keeps the game
 open until you close it.
 Press **Enter** to advance through the intro and title screens or confirm a menu
 item. The retry launcher allows eight startup attempts by default. Each has
 30 seconds to report input polls and five sustained frame-presentation
-intervals. Set `RETRY_ATTEMPTS` or `TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
+intervals. A boot that starts emitting repeated PM4 ring decode errors is
+abandoned immediately and retried instead of waiting out the timeout. Set
+`RETRY_ATTEMPTS` or `TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
 `./run_game.sh` runs a single attempt. An optional duration, such as
 `./run_game_reliable.sh 600`, starts counting after the boot check passes.
 

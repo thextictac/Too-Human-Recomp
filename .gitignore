@@ -13,3 +13,7 @@
 # Runtime artifacts
 *.log
 core
+
+# Python bytecode
+__pycache__/
+*.pyc

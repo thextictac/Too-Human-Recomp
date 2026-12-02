@@ -1507,3 +1507,43 @@ single vtable write plus the generated-code adapter is the current state.
   confirmed the main menu and its audio after leaving the logo. The guest
   still renders the logo movie slowly, so the restored soundtrack can finish
   before the picture.
+
+## Session 33 — 2026-12-01 (isolated boot harness; fast stall detection)
+
+User asked for the game to boot reliably to the start screen, on a virtual
+display, with no sound going to the headset.
+
+- Added `run_game_virtual.sh` (both checkouts). It starts/reuses Xvfb on
+  `TOOHUMAN_VDISPLAY` (default `:99`, 1920x1080x24), sets `DISPLAY` and
+  `SDL_VIDEO_DRIVER=x11` for the game, then calls `run_game_reliable.sh`.
+  The desktop display is never touched.
+- Audio is isolated **per process**, not system-wide: the wrapper exports
+  `SDL_AUDIODRIVER=alsa` and `SDL_AUDIO_ALSA_DEFAULT_PLAYBACK_DEVICE=null`, so
+  only the game's SDL stream goes to ALSA's null PCM. The PipeWire default sink
+  (the Arctis headset, id 128) was verified unchanged before, during and after
+  runs. An earlier attempt that switched the system default to a null sink was
+  rejected and reverted: it redirected unrelated applications' audio too.
+- **`SDL_AUDIODRIVER=dummy` prevents boot**: eight consecutive attempts stalled
+  before VdSwap. The guest audio worker needs a timed SDL device to drive its
+  callbacks. ALSA `null` and a real PipeWire null sink both boot normally.
+- Cold-boot first-attempt reliability is still ~60–70%: stalls are a PM4 ring
+  decode race, not a setup problem. Log comparison across six runs gave a clean
+  signature: healthy boots emit exactly 1 benign `INDIRECT RINGBUFFER: Failed
+  to execute packet` and 0 `ExecutePacketType0 overflow`; stalled boots emit
+  10 and 8 respectively, then the CP pump stops after ~130–190 submissions and
+  the guest spins in `KeSetEvent`/`KeWaitForMultipleObjects`.
+- `tools/launch.py` now watches that signature during boot only (limit 3
+  indirect failures or 2 type-0 overflows) and restarts the attempt
+  immediately instead of waiting out the 30 s boot timeout. Verified: a stalled
+  attempt was abandoned in seconds and the next attempt booted and was kept.
+  The check is disabled after boot verification so in-game PM4 errors cannot
+  terminate a healthy session.
+- Booted runs on `:99` capture correctly: the Silicon Knights green-energy
+  intro renders, then the 3D class-selection room (armored character on a tiled
+  platform). `xdotool` key events are not accepted on the headless display (no
+  window manager / XTest path), so input testing used the SDK's file-driven
+  virtual controller. A presses reached `XamInputGetState`, but the class room
+  transitions to a black frame and does not advance — consistent with the
+  class-confirm / save-setup stall already recorded in sessions 29–31.
+- No SDK or runtime patch changed this session. The shipped patch still
+  corresponds to the pinned SDK revision `bd833a2a`.
