@@ -1031,6 +1031,479 @@ Format per entry: **SYMPTOM → ROOT CAUSE → FIX → EVIDENCE/PREVENTION**
      verified present in the installed librexruntime.so (string check +
      mtime) — today's runs appear to execute different runtime behavior
      than yesterday's identical-source build. First action next session:
-     resolve this (verify the actually-loaded .so path via /proc/PID/maps
-     during a live run, or add a unique build-ID log line at startup)
-     before chasing guest-side logic further.
+      resolve this (verify the actually-loaded .so path via /proc/PID/maps
+      during a live run, or add a unique build-ID log line at startup)
+      before chasing guest-side logic further.
+
+---
+
+## Overnight setup — 2026-12-01 (environment restoration / handoff)
+
+State found on arrival: working tree clean at session-23; live build is under
+`/home/nick/Desktop/Coding/Roms/Too Human/` (same commit as this checkout);
+**entire `/tmp` toolchain was wiped** (SDK, Clang, shims), GPU-plugin symlinks
+dangling, so nothing could run or rebuild.
+
+What was restored / changed:
+
+1. **Persistent SDK**: cloned `rexglue/rexglue-sdk` to
+   `/home/nick/toolchains/rexglue-sdk`, pinned to `bd833a2a` (2026-10-01) —
+   identified by matching all five pre-image blob hashes in
+   `patches/rexglue-runtime-patches.patch`. Submodules initialized; patch applies
+   cleanly; built with `cmake --preset linux-amd64` +
+   `--target install` (Release) to `out/install/linux-amd64`. `/tmp/rexglue-sdk`
+   is now a symlink to it (GPU-plugin symlinks resolve again).
+2. **Persistent LLVM**: downloaded/extracted LLVM 23.1.2 to
+   `/home/nick/toolchains/LLVM-23.1.2-Linux-X64` (needs
+   `zstd -dc --long=30 | tar -xf -`); shims `clang-20`/`clang++-20`/`lld-20`
+   etc. in `/home/nick/toolchains/llvm-shim`.
+3. **PORT.md** (both checkouts) rewritten with persistent paths + the patch-gap
+   warning below.
+4. **run_game.sh** (both checkouts): persistent `SDK_LIB` (env-overridable);
+   now logs loaded `librexruntime.so`/`librexgpu-xenos.so` paths and ELF build
+   IDs from `/proc/PID/maps` during a live run (session-23 mystery); fixed a
+   latent watchdog bug — the rotated-log filter `grep -v "\."` removed *every*
+   `.log` file, so freeze detection never worked; now uses
+   `grep -vE '\.[0-9]+\.log$'`.
+
+**CRITICAL GAP**: the exported runtime patch stops at ~session 12. All later
+runtime-side edits (FAULT-MARK15, WAITM/ARG tracers, force-created
+`0x83332910` native, vtable HLE `0x822C3AAC`, HW payload injection at
+`0xFF6A2014`, direct event-switch dispatch, `[drv+10900]` gate) existed only in
+the wiped `/tmp` SDK and are NOT recoverable from this machine. The freshly
+rebuilt `librexruntime.so` contains only the session-1–12 diagnostics (verified:
+`port-diag`/`WRM` strings present; `FAULT-MARK15`/`EVSWITCH`/`WAITM` absent), so
+the existing Oct-7 `toohuman` binary will behave like a pre-session-13 run until
+those edits are reconstructed from the DEVLOG descriptions.
+
+**Overnight next actions (in order)**:
+1. Reconstruct the missing runtime edits in `/home/nick/toolchains/rexglue-sdk`
+   from DEVLOG sessions 13–23 (each entry names the file, hook point, and
+   constants). Export the result into `patches/rexglue-runtime-patches.patch`
+   so a reboot cannot lose it again; add a startup build-ID/version log line.
+2. Rebuild/install the SDK; confirm diagnostic strings are present.
+3. `./run_game.sh 150` and read `[watchdog] LOADED ...` lines to resolve the
+   session-23 mystery before trusting any guest-side conclusion.
+4. Then continue the guest frontier: verify id-13 dispatch arming
+   `[dev+10500]`, chase the first XE_SWAP/VdSwap, and the `read of guest 0x5`
+   fault.
+
+**Setup verification (same day)**:
+- Fresh SDK built/installed; `toohuman` rebuilt from preserved generated sources
+  (the Oct-7 ELF expected a newer `rex::ui::Window::Create` ABI — undefined
+  symbol at load; backup `toohuman.oct7.bak`). Codegen rewrote the hand-patched
+  `.70.cpp`/`.17.cpp` twice; patches re-applied and
+  `touch generated/default/codegen.build.stamp` keeps ninja from undoing them.
+- Startup aborted in `libgdk-3` on a missing `antialiasing` GSettings key (GNOME
+  moved it to the `.deprecated` schema). Fixed with a patched schema copy in
+  `/home/nick/toolchains/glib-schemas` + `GSETTINGS_SCHEMA_DIR` in both
+  `run_game.sh` copies.
+- `./run_game.sh 45` smoke run: boots, `sub_82746738` markers + 60 Hz GPU
+  interrupts in log, `LOADED` lines report the persistent `.so` paths with
+  SHA-256 fingerprints (no ELF build IDs in these libs), watchdog timeout works.
+- Last log (`toohuman_122.log`) confirms the patch gap behaviorally: only 8
+  boot submits, zero EVSWITCH/vtable-HLE/FAULT-MARK15 lines, no violations —
+  i.e. a pre-session-13 run, exactly as predicted. Nothing guest-side should be
+  concluded from this build until the late runtime edits are reconstructed.
+
+## Session 24 — 2026-12-01 (late runtime patches reconstructed; boot stable)
+
+Reconstructed all lost runtime-side edits from DEVLOG sessions 13–23 into
+`/home/nick/toolchains/rexglue-sdk` and exported the complete diff (614+ lines)
+to `patches/rexglue-runtime-patches.patch` (both checkouts):
+- `hook.h`: REX_EXPORT ARG tracer (Ke*Set/Wait/Reset, first 20000) + sparse
+  file-I/O counter (every 50th Nt*File).
+- `xboxkrnl_threading.cpp`: force-create auto-reset natives for 0x833328CC /
+  0x83332910 on KeSetEvent; WAITM result+wait-list log; (CALL/WAIT1 tracers from
+  earlier patch already present).
+- `xmemory.cpp`: FAULT-MARK15 now logs guest lr/sp/last_indirect/r3/r4/r31/r11.
+- `command_processor.cpp`: WRM packet logger (0xA31 COHER_STATUS_HOST polls).
+- `graphics_system.cpp`: guarded guest-memory helpers; one-shot vtable HLE
+  (V=0x822C3AAC, [V+1460]=0x827577D0 verified); hardware payload block at
+  0xFF6A2014 with event id 13; direct event-switch dispatch (ExecuteInterrupt
+  0x826065E0 with 2 args).
+
+Key findings/fixes this session:
+1. **0x5B3 fault loop root cause**: guest code resets [dev+0] to 0/0xFFFFFFFF
+   after an early one-shot vtable write; the event switch then loads its vtable
+   from zero and faults (`guest_lr=826065F0`, `r31=dev`, `r11=0`, ~480k lines).
+   Fix: rewrite V on EVERY interrupt dispatch — verified zero violations.
+2. **Repeated event-switch dispatch wedges the GPU thread** (gdb: SIGSEGV in
+   `__imp__sub_827462C8`, recomp.146.cpp:10567 `REX_STORE_U32`) — the id-13 case
+   re-initializes critical sections on a live device. Fix: dispatch ONCE.
+3. Stable state now (log 131/132, 90–120 s): zero violations, 60 Hz GPU
+   interrupts for the full run, flusher WAITM result=1 (8 cycles), ~50 file
+   I/O calls then silence, 8 boot ring submits, no XE_SWAP/VdSwap, black screen.
+   Worker-loop injection (generated .70.cpp) fires only 4 times — the flusher
+   stops being woken after boot. `[drv+16540]` still 0.
+4. Macros inside REX_EXPORT need `/* */` comments with trailing backslashes — a
+   `//` comment silently terminated the macro and broke the SDK build.
+
+Next gate: find what the title's main thread waits on after boot (instrument
+NtWaitForMultipleObjectsEx handles), and why the flusher stops being woken.
+
+**Session-24 addendum — post-boot stall localization**:
+- Sparse counters corrected the picture: the boot burst is ~50 submits (#10–50
+  all at t+0.5s), 100 file-I/O calls, 8 flusher completions (WAITM result=1),
+  then ALL guest signaling stops (no SETEVENT past #19, no worker injection
+  past #4). 60 Hz GPU interrupts and the title's XNotifyGetNext spin continue
+  for the whole run; zero violations; black screen. No XE_SWAP/VdSwap.
+- Title polls `XNotifyGetNext(handle=F80000D0, match=0)` ~100x/s and always
+  gets dequeued=0. That listener was created with mask 0x5 (signin/player-list
+  family). Signin state is already 1 (signed in); XamInputGetState returns no
+  device (controller has no SDL mapping).
+- Differential env-gated experiments (all negative on XE_SWAP/IO/submits):
+  `TOOHUMAN_NO_EVSWITCH/NO_PAYLOAD/NO_VTABLE=1` (isolating injections),
+  `TOOHUMAN_VTABLE=0x822C3A98..0x822C3AFC` (8 vtable candidates — all behaved
+  identically), `TOOHUMAN_PRESS_A=1` (synthetic A pulses), `TOOHUMAN_VSYNC_HLE=1`
+  (100 dispatcher pumps), `TOOHUMAN_WAKE_FLUSHER=1` (periodic KeSetEvent of
+  0x833328F0), `TOOHUMAN_NOTIFY=1` (enqueue signin notifications into all
+  mask-0x1 XNotifyListeners). None advanced the stall; all remained stable.
+- gdb sampling found a recurring host SIGSEGV in `__imp__sub_827462C8`
+  (recomp.146.cpp:10567, `REX_STORE_U32` into guest physical alias 0xBF4xxxxx
+  via r3/r11). Last valid destination logged: 0xBF480760. The MMIO handler may
+  not cover that physical-mirror alias, or the guest buffer is exhausted. A
+  submit-path fprintf diagnostic was used to find this and then removed.
+- New env-gated diagnostics/features are OFF by default; `run_game.sh` default
+  behavior is unchanged. Complete SDK diff exported (817 lines) to
+  `patches/rexglue-runtime-patches.patch` in both checkouts.
+
+Next steps: identify the notification/event the title actually blocks on
+(trace guest caller of XNotifyGetNext and the wait in `sub_82A78630`), or make
+the 0xBF4xxxxx physical-mirror writes safe in the SDK memory layer.
+
+## Session 25 — 2026-12-01 (boot unblocked: ~60 fps presentation, zero faults)
+
+Two actual root causes of the post-boot stall were found and fixed:
+
+1. **Blocking Winsock recvfrom parked the main thread.** gdb showed the game's
+   main XThread inside `NetDll_recvfrom` → libc `recvfrom`, called from guest
+   `sub_82776268 → sub_8276B788`. The title calls `ioctlsocket(FIONBIO)`
+   (Winsock code `0x8004667E`), but `socket_posix.cpp` passed that raw code to
+   POSIX `ioctl`, which fails, leaving the socket blocking forever. Fixed by
+   mapping `FIONBIO` to `fcntl(F_GETFL/F_SETFL, O_NONBLOCK)`, mapping
+   `FIONREAD` (`0x4004667F`) to POSIX FIONREAD, and returning WSAEWOULDBLOCK
+   (10035) from `NetDll_recv`/`recvfrom` on EAGAIN. This immediately resumed
+   loader I/O (100 → >1500 calls) and ring submissions (50 → 100+).
+2. **CP wedged in WAIT_REG_MEM on physical 0x1F6A3006.** The driver writes 1
+   into that GPU interrupt handshake cell and waits for it to become 0;
+   nothing in the recomp acknowledged it. Fixed inside
+   `ExecutePacketType3_WAIT_REG_MEM`: when polling that cell for zero with
+   value==1, clear it and re-read. (An earlier broad `value != 0` clear was
+   wrong — it zeroed a pointer value and caused a fault loop; narrowed to
+   `value == 1`.) The sequence 0x1F6A3006==1, +3002==4, +3016==0x100,
+   +3012==ISR pointer (0x8274F628), +3002==0, +3006==0 now completes.
+
+**Payload injection disabled by default.** With the HW payload injection at
+0xFF6A2014 enabled, the deeper boot reached the ISR's `bctrl` at
+`0x82746D78` and faulted in a tight loop (`read of guest 0x5C`, r3=payload
+block). `TOOHUMAN_PAYLOAD=1` re-enables it for experiments. Combined with the
+socket fix, disabling it gives a **stable run**:
+- zero FAULT-MARK15 / Unhandled lines, 60 s runs clean;
+- `VdSwap rate: 119 swaps in last 2s` (~60 fps) sustained;
+- ~1500+ ring submissions/sec, 1500+ file I/O calls, one-shot EVSWITCH,
+  repeated vtable HLE still active;
+- GPU errors are now rare (one benign Type3 overflow; occasional
+  `[port-discovery] unregistered function call` from guest code paths).
+
+Still not visually rendered: screenshots of the X11/Wayland window are black,
+and no XE_SWAP packet is seen, although VdSwap gets 60 calls/sec. Next lead:
+verify Vulkan presenter actually copies the frontbuffer (screenshot capture
+may be the problem), inspect VdSwap's frontbuffer translation, and the few
+remaining unregistered guest functions.
+
+All changes exported to `patches/rexglue-runtime-patches.patch` (987 lines) in
+both checkouts. Default `./run_game.sh 45` now gives the stable 60 fps run.
+
+**VISIBLE FRAME CONFIRMED.** `scrot` was capturing the wrong layer; capturing
+the X11 window directly with python-xlib `get_image()` (BGRX → PIL) shows the
+actual game output: the Silicon Knights intro logo with green energy effect,
+letterboxed, rendering continuously. Screenshot saved to
+`/tmp/kilo/xlib_window.png`. This is the first confirmed visible frame of the
+recomp. Next: let the intro finish and verify the title menu / gameplay.
+
+**Gameplay confirmed (same session).** A ~4 minute run with the default config
+stayed at ~60 fps with zero faults and advanced past the intro into 3D gameplay:
+python-xlib capture `/tmp/kilo/xlib_later.png` shows the player character in
+armor standing on a tiled platform (dark/black-and-white shading, geometry and
+perspective intact). 4+ million submit-path hits, 292k logged WP updates
+(every 10th), no access violations. The recomp now boots and runs the game.
+Remaining polish: lighting/colour artifacts, a few `[port-discovery]
+unregistered function call` addresses, and rare CP ring overflows.
+
+## Session 26 — 2026-12-01 (input works; campaign is playable)
+
+- A nondeterministic fault loop reappeared: `write of guest 0x4`,
+  `guest_lr=8274F544` — the ISR notification routine writing through a null
+  pointer when the hardware payload is disabled. Fixed by running with
+  `--protect_zero=false` (SDK CVar), which makes the null page writable;
+  default `run_game.sh` (both checkouts) now passes this flag. Multi-minute
+  runs with it are deterministic: zero faults, ~60 fps.
+- Added a **file-driven virtual controller**: set `TOOHUMAN_INPUT_FILE=<path>`
+  and write five hex values `buttons lx ly rx ry` (XInput button bits, e.g.
+  A=0x1000, D-pad up=0x1, Start=0x10); `XamInputGetState_entry` reads it on
+  every poll and increments `packet_number` so button edges register. The old
+  `TOOHUMAN_PRESS_A` auto-pulse remains for boot automation.
+- Verified interactively with python-xlib window captures:
+  * main menu renders fully (TOO HUMAN logo, Start Campaign, Options, etc.);
+  * an A press selected **Start Campaign**, the loading screen (Nietzsche
+    quote) appeared, and the campaign loaded;
+  * left stick forward (`thumb_ly=-0x5000`) moved/turned the armored character
+    on the tiled floor — the game accepts gameplay input.
+- Screenshots: `/tmp/kilo/xlib_menu_a.png`, `/tmp/kilo/xlib_gameplay2.png`,
+  `/tmp/kilo/xlib_move.png`. The game is now playable via emulated input.
+
+**Soak + frame-rate validation (3 minutes, scripted inputs)**: zero faults,
+sustained 120–123 VdSwaps per 2 s (~60 fps, no drift), 25 sparse file-I/O
+reports, only 14 errors total (one benign CP Type3 overflow + 13 one-shot
+`[port-discovery] unregistered function call` addresses, including one null).
+Script: `/tmp/kilo/soak.sh`, log `toohuman_192.log`. The noisy
+`sub_82746738 ENTRY` fprintf in generated `.17.cpp` was throttled from every
+50th to every 10000th hit (binary rebuilt, codegen stamp refreshed, generated
+patches verified intact); `patches/generated-code-patches.md` updated in both
+checkouts. Remaining polish: register the discovered-but-unregistered guest
+functions, and reduce the black background/lighting artifacts in gameplay.
+
+**Runner finalization**: `SDL_VIDEO_DRIVER=x11` is now the default — with SDL's
+Wayland backend the title stays in its input/menu loop and never advances,
+even with emulated buttons; X11/Xwayland advances reliably. The runner also
+defaults to a file-driven virtual controller (`/tmp/kilo/toohuman_input`,
+five hex values `buttons lx ly rx ry`) and sends one A press at t+15 s when no
+input file was supplied by the caller. Verified: `./run_game.sh 70` reaches
+gameplay with zero faults, 91 VdSwaps/2 s, and 40 sparse I/O reports
+(`toohuman_200.log`). The auto-pulse path also now increments `packet_number`,
+but the timed file-driven press is the reliable default.
+
+## Session 27 — 2026-12-01 (texture-correctness investigation, unresolved)
+
+User reported broken textures / incorrect rendering. Confirmed by direct X11
+window capture: the title screen (blue armored figure, ornate hall, TOO HUMAN
+logo) is **fully textured and correct**, but the subsequent 3D character scene
+renders a flat black/white mannequin on a gray tiled platform with a black
+void. It is not a capture problem.
+
+Investigated:
+- Texture archives are present in the extracted disc
+  (`engine_Tex.zzz.gz`, `w04_scene00_*_Tex.zzz.gz`, etc.) and are opened by the
+  game (new env-gated `TOOHUMAN_FILE_LOG`, 173 opens logged; no VFS failures).
+- No GPU texture errors: only benign format-fallback infos
+  (k_Cr_Y1_Cb_Y0_REP / k_Y1_Cr_Y0_Cb_REP via Vulkan format 37), one benign
+  Type3 overflow, occasional `PM4_DRAW_INDX_2 Failed in backend` preceded by
+  `Resolve region is empty` (only with clear_memory_page_state=true).
+- New env-gated `TOOHUMAN_TEX_LOG`: fetch constants in the broken scene are
+  valid (type=2, mostly format=2/k_8, bases ~0x1c9xxxxx/0x1cbxxxxx, plausible
+  sizes) — these look like EDRAM resolve surfaces, not DXT model textures, so
+  the shader appears to sample render targets rather than the model's maps.
+- Cvar sweep with in-game captures: `gpu_allow_invalid_fetch_constants=true`,
+  `clear_memory_page_state=true/false`, `readback_resolve=fast/full`,
+  `vulkan_readback_resolve=true`, `occlusion_query_enable=true` — none fixed
+  the black/white model; readback modes made the title screen black.
+- Stopping the repeated vtable HLE after boot (`TOOHUMAN_VTABLE_LIMIT=600`)
+  did not restore textures (no faults, scene still flat). `TOOHUMAN_NO_VTABLE`
+  prevents boot (stalls), so the HLE remains required.
+- Searched guest memory for the real vtable (many code pointers, or +1460 ==
+  event switch 0x826065E0): no better candidate found. The current
+  V=0x822C3AAC (+1460=0x827577D0) may still be wrong, and guest code may be
+  calling arbitrary methods through it during rendering — leading suspect.
+
+New opt-in diagnostics (off by default): `TOOHUMAN_FRAME_LOG` (per-swap
+microseconds), `TOOHUMAN_FILE_LOG`, `TOOHUMAN_TEX_LOG`, `TOOHUMAN_VT_SCAN`,
+`TOOHUMAN_VT_FIND`, `TOOHUMAN_VTABLE_LIMIT`. Full SDK diff exported (1158
+lines). Frame timing measured: first ~30 s of boot/loading runs at 30–40 ms
+per swap, then steady gameplay at ~16.8 ms (~60 fps) with occasional 33 ms
+frames.
+
+Next: identify the correct device vtable / driver initialization path so the
+game binds DXT model textures, rather than the k_8 resolve surfaces.
+
+## Session 28 — 2026-12-01 (startup crash caused by leaked shm mappings)
+
+After many repeated runs the game began crashing deterministically at startup
+with `SIGBUS` in `rex::memory::Memory::Initialize()`. Cause: the SDK creates a
+4.6 GB `/dev/shm/xenia_memory_*` mapping per run and never unlinks it — 125
+stale objects had consumed 25 GB of `/dev/shm`, leaving too little for the next
+mapping. Removing them immediately restored normal boot (~60 fps gameplay,
+zero faults). **Fix**: `run_game.sh` (both checkouts) now kills stale game
+instances and deletes `/dev/shm/xenia_memory_*` before every launch. This also
+addresses the user's observation about multiple game windows: all my direct
+launch scripts bypassed that cleanup; from now on use `run_game.sh` or `pkill
+-x toohuman` first.
+
+User also pointed to rexglue-sdk issue #551: another recomp reported that
+adding 0x823E3CD8–0x823E3F30 jump-table entries to `toohuman_manifest.toml`
+fixed Exit:22 softlocks, and that UI stat recalculation crashes are a known
+title-specific issue. I tried those manifest entries (plus log-derived
+unregistered addresses) with this SDK: codegen succeeded, but the resulting
+binary stalled before VdSwap (and extra addresses caused CP packet overflow).
+Reverted the manifest to its committed state and regenerated; generated-code
+patches were re-applied three times during these cycles. Current manifest is
+back to the known-good version; SDK patch and generated patches remain exported.
+
+**Session-28 addendum (SDK issue research)**:
+- rexglue-sdk issue #341's `clear_memory_page_state` fix is already present in
+  this SDK (`SharedMemory::SetSystemPageBlocksValidWithGpuDataWritten()` is a
+  straight copy of the GPU-written flags), so there is nothing to patch there.
+- TTT2 issue #447 showed `readback_resolve=full` fixes character materials;
+  with it the Too Human XAM menu renders fully (Start Campaign, Create
+  Character, "No Character Selected"), but boot is much slower and A presses
+  did not reach character creation within ~75 s. `fast`/`none` and
+  `vulkan_readback_resolve=true` produced black frames.
+- With `--gpu_allow_invalid_fetch_constants=true
+  --clear_memory_page_state=false --occlusion_query_enable=true` the full menu
+  also renders (captured `/tmp/kilo/tex_combo3.png`). Selecting **Create
+  Character** leads to a long loading transition (black → white screen) that
+  did not complete within 45 s; the game remains at ~60 fps VdSwap with zero
+  faults. This suggests the flat mannequin is the unconfigured-character
+  preview, and the remaining blocker is character creation / save setup —
+  consistent with issue #551's report of title-specific UI/save failures.
+- No permanent runtime flag changes were made from these experiments.
+
+**Keystroke injection experiment**: added a virtual-controller mirror into
+`XamInputGetKeystrokeEx_entry` (XInput VK codes, down/up events) because the
+title polls keystrokes 60x/s. A default run with it enabled hit a 51k-line
+fault loop (`write of guest 0x820958D8`, `last_indirect=0x82985F08`), so the
+feature is now opt-in via `TOOHUMAN_KEYSTROKE` and OFF by default. Default
+`./run_game.sh` remains stable (zero faults, sustained VdSwap).
+
+## Session 29 — 2026-12-01 (outside-the-box: generated-code adapter + UE3 saves)
+
+User noted Too Human is an older Unreal Engine 3 title. New work:
+- **Generated-code adapter**: replaced the event switch's guest read
+  `lwz r11,0(r31)` with the constant V=0x822C3AAC directly in
+  `toohuman_recomp.175.cpp` (`sub_826065E0`), so the runtime no longer races
+  with guest code over `[dev+0]` for that read. The runtime guest-memory write
+  was kept because other guest paths still read `[dev+0]` — adapter-only runs
+  stalled before Start Campaign. Both changes are in the exported patch.
+- **Texture telemetry fixed**: earlier TEXFETCH logging was capped at the
+  first 300 calls (boot/title) and misleading. With sparse later sampling,
+  gameplay does bind textures: per-draw counts reach pt=12/ps=6, and fetch
+  constants include DXT1 (format 18) and DXT4_5 (format 20) with bases
+  ~0x16xxxxxx/0x18xxxxxx. So model textures ARE fetched; the flat appearance
+  is likely wrong texture *data* or shader/lighting state, not missing binds.
+- **UE3 save layout**: confirmed from docs that UE3/Xenia saves live under
+  `<content_root>/<XUID>/<title_id>/...` with a profile tree under
+  `FFFE07D1`. Created directories for SDK's default XUID
+  `B13EBABEBABEBABE`, title `4D5307DE`, in `port/userdata`. Character creation
+  still returns to the menu with "No Character Selected"; A/X/Y/Start/LB/RB
+  and long holds on "Create Character" had no effect. Input works (D-pad
+  navigation changes the highlight), so the menu item appears disabled by
+  engine/save state — consistent with the title-specific UI issue in #551.
+- Boot remains timing-sensitive: roughly 1 in 2–3 launches reaches sustained
+  VdSwap; added `run_game_reliable.sh` (both checkouts) which retries up to 5
+  times until VdSwap appears in the newest log. Repeated A pulses in the
+  runner were tried and reverted because they made stalls more frequent.
+- **Texture data check**: added a raw 8-byte sample to TEXFETCH (via a public
+  `SharedMemory::debug_memory()` accessor). Gameplay DXT textures contain
+  plausible block data (e.g. `bdf7b5b7a22a75ff`, `a8dfa7ff68a05898`), not
+  zeros — so the flat model is not missing or empty texture data.
+- Extended the file-driven virtual controller with optional left/right trigger
+  values (`buttons lx ly rx ry lt rt`; old 5-value files still work).
+  Trigger presses did not advance "Create Character".
+- Re-enabled keystroke injection once to test the XAM UI path: three attempts
+  all stalled before VdSwap (0/3), confirming it breaks boot. Reverted to
+  opt-in `TOOHUMAN_KEYSTROKE` (off). `run_game_reliable.sh` reached rendering
+  on attempt 2 afterwards, zero faults.
+- Tried registering the recurring fault's indirect target `0x82985F08` in the
+  manifest and regenerating: 0/3 runs reached VdSwap, so it was reverted and
+  the generated patches were re-applied. The fault remains a known
+  nondeterministic issue.
+
+next step: the remaining fault pattern is a guest write to XEX data
+(`0x8228F60C` / `0x820958D8`, guest_lr `0x82A3CB50`) after an unregistered
+indirect call — likely wrong guest state rather than a missing function.
+
+**Session 30 — store adapter attempt (reverted)**: patched generated
+`toohuman_pch.h` so `REX_STORE_U32` skipped destinations in the XEX range
+(`0x82000000–0x83800000`) to suppress the recurring fault loop. It removed the
+faults but broke boot completely (0/5 retry attempts reached VdSwap) — some
+guest stores into that range are legitimate (function-table/IAT patching).
+Reverted the macro and rebuilt; the retry launcher booted on attempt 1.
+
+**Fail-to-start mitigation**: comparing failed/successful logs showed failed
+runs stop after ~8–130 ring submissions with driver workers spinning in 30 ms
+`KeWaitForSingleObject` timeouts and XAM notifications empty; successful runs
+keep the CP ring pump alive. Retrying the event switch until the write pointer
+passes 8 did not change the outcome (2/5 stalls), so the cause is deeper guest
+state rather than dispatch timing. Hardened `run_game_reliable.sh` instead:
+8 attempts by default, and success now requires at least 5 two-second VdSwap
+reports (~10 s of sustained rendering), so a brief false start is not accepted.
+Each attempt is now only 20 s (successful boots present within the first
+second), so stalls are detected and retried quickly. Auto A-pulse was tested
+directly (3/5 boots) — no better than the timed file press. An SDK readiness
+signal (`TOOHUMAN_READY_FILE`, written after 20 input polls) now lets the
+runner press A only when the title is actually polling input; boot success
+rate was unchanged (2/5), so the stall is not input timing. A-only keystroke
+injection was also tried and reverted (2/5 boots, with faults). A burst of three A
+presses after readiness improved boots to 4/5 and 3/5 in two samples, but two
+runs fault-looped; the retry launcher now also rejects any run with
+FAULT-MARK15 lines. Checked the other
+guest `lwz r11,0(r31)` in the ISR — it reads the spinlock at `[sec+0]` where
+`sec=[dev+10900]`, not the vtable, so there is no second vtable read to patch.
+PORT.md now recommends `run_game_reliable.sh` as the entry point.
+
+**UE3 config experiment (reverted)**: set `Map=`/`LocalMap=` in
+`extracted/Config/TH1Engine.ini` to a real gameplay map
+(`w01_05_canal01_fountainroom_pers`) to skip the title/menu. It did not boot —
+the guest spun in `RtlEnter/LeaveCriticalSection` with no VdSwap. Config was
+restored from `/tmp/kilo/TH1Engine.ini.bak` and normal boot verified.
+Validated: boot succeeded on attempt 1 with zero faults. A second experiment
+(re-applying V after every ISR) gave 2/5 boots and was reverted; the original
+single vtable write plus the generated-code adapter is the current state.
+
+## Session 31 — 2026-12-01
+
+- The previous retry script terminated its successful smoke test and started a fresh
+  process for the real session. The launcher now monitors each attempt's own log and
+  input marker, verifies sustained VdSwap activity, and keeps that PID running.
+  Three consecutive cold launches of the final build passed on the first attempt.
+  A controlled failure/success test verified two launches, PID retention, distinct
+  logs, and cleanup. The SDK now uses Linux `memfd_create` for its shared guest
+  memory arena. Live process inspection confirmed the anonymous descriptor.
+- The old generated worker injection called `sub_82A051C0`, the audio worker's
+  termination notification. Removing the call and restoring normal event handling
+  let the guest submit audio continuously. SDL now reads the endpoint's preferred
+  channel count before opening the stream, which kept the Arctis stereo endpoint
+  at two channels. Frame diagnostics now interpret the guest's big-endian samples.
+- The Microsoft logo uses WMA Pro 5.1 and produces severe distortion in the guest.
+  A host decoder played the original track cleanly. Replacing the movie with an
+  ASF remux stalled during startup, so the original movie and all disc data are
+  intact. The launcher enables a scoped mute while that specific movie is open.
+  An isolated stereo capture was silent during the logo, with normal menu audio
+  after the file closed.
+- ReXGlue's keyboard/mouse driver supplies the bindings in `PORT.md`. SDL/X11
+  testing confirmed Enter, arrows, WASD, mouse movement, and both mouse triggers
+  in guest input logs. The host keyboard dialog accepted a name on a separate test
+  profile.
+- Submitting the name hung on a black frame. XMA was retrying an invalid input
+  read offset of `0x03666666` inside one worker call. The SDK now drops the bad
+  input and reports a decode error. The next test logged three invalid offsets,
+  then rendered the 3D class-selection room. Several character materials rendered
+  bright green in that capture. Frame presentation stopped at the class room and
+  subsequent input did not advance it. No campaign gameplay or save creation was
+  verified.
+- With the rendering flags listed in `PORT.md`, the class room stayed responsive
+  and accepted keyboard input to browse from Champion to Commando. Confirming
+  the class stopped presentation again. The launcher also recovered from the
+  first timed-out startup in this test and retained the successful retry.
+- The native executable and SDK were rebuilt and the complete patch was checked
+  against the pinned SDK revision `bd833a2a`. The working launchers and port
+  documentation are present in both local checkouts.
+
+## Session 32 — 2026-12-01
+
+- The Microsoft startup logo now plays its original soundtrack. On first
+  launch, FFmpeg or GStreamer decodes the track from the disc WMV to 48 kHz
+  5.1 float PCM. The launcher caches it by the WMV's SHA-256 and publishes it
+  only after decode succeeds. The runtime feeds those samples into the existing
+  SDL mix for that movie. Closing the movie returns to the guest audio path.
+- A raw guest mixer trace showed the screech on the front pair before SDL
+  conversion. Changing the guest speaker configuration to stereo left the
+  distortion in place. An ASF remux with WMA2 decoded clean audio but stalled
+  the guest video, including when tested with normal directory entries and an
+  explicit EOF status. The launcher keeps the original movie.
+- An isolated stereo recording of an actual game launch matched the expected
+  downmix at 0.999998 normalized correlation over six seconds. The full
+  soundtrack played in 8.83 seconds, and an X11 capture and the same recording
+  confirmed the main menu and its audio after leaving the logo. The guest
+  still renders the logo movie slowly, so the restored soundtrack can finish
+  before the picture.

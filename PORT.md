@@ -1,73 +1,101 @@
-# Too Human — Native Linux Port (ReXGlue static recompilation)
+# Too Human native Linux port
 
-Status: **decompiled, recompiled, and running natively** — Vulkan window + audio live.
-Rendering shows a black screen at the logo/movie stage; see Known issues.
+The ReXGlue build reaches Manage Characters, accepts a character name, and
+draws the 3D class-selection room. Class browsing worked with the rendering
+settings below. Confirmation still stalled before campaign play or save
+creation. The renderer can also stall during startup. The launcher retries
+failed starts and keeps the process that passes its startup check.
 
-## How to run
+## Run the local build
 
 ```bash
-cd "/home/nick/Desktop/Coding/Roms/Too Human/port/out/build/linux-amd64-release"
-export LD_LIBRARY_PATH=/tmp/rexglue-sdk/out/install/linux-amd64/lib
-./toohuman \
-  --game_data_root "/home/nick/Desktop/Coding/Roms/Too Human/extracted" \
-  --user_data_root "/home/nick/Desktop/Coding/Roms/Too Human/port/userdata" \
-  --gpu_plugin xenos \
-  --vulkan_async_skip_incomplete_frames=false \
-  --async_shader_compilation=false
+./run_game_reliable.sh
 ```
 
-A window opens (goes fullscreen at 3440x1440), audio outputs through the system
-endpoint (6ch/48kHz), and the game's Xenos command stream executes on Vulkan.
+The launcher uses Python 3.11 or newer and X11/Xwayland. It keeps the game
+open until you close it.
+Press **Enter** to advance through the intro and title screens or confirm a menu
+item. The retry launcher allows eight startup attempts by default. Each has
+30 seconds to report input polls and five sustained frame-presentation
+intervals. Set `RETRY_ATTEMPTS` or `TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
+`./run_game.sh` runs a single attempt. An optional duration, such as
+`./run_game_reliable.sh 600`, starts counting after the boot check passes.
 
-## What was done (2026-10-04)
+An attempt writes its own `logs/launch-*/toohuman.log` next to the built binary.
+The launcher prints the log path, game PID, and loaded runtime library paths and
+fingerprints. The patched Linux runtime uses an anonymous memory descriptor for
+guest shared memory, so a failed attempt releases it when the process exits.
 
-1. Extracted the XGD2 ISO with `extract-xiso` → `../extracted/` (28,027 files).
-2. Built the ReXGlue SDK (commit of 2026-10-04, v0.10.0.0-dev) with Clang 23
-   (`/tmp/llvm-root/LLVM-23.1.2-Linux-X64`), Vulkan backend, installed to
-   `/tmp/rexglue-sdk/out/install/linux-amd64`.
-3. `rexglue init` → `port/` project pointing at `../extracted/default.xex`
-   (retail XEX2, Title 4D5307DE, built 2008-07-22). The SDK decrypts retail
-   XEXs internally — no manual unpacking needed.
-4. Analysis pass 1 found 11 unresolved tail-call targets → registered as
-   functions in `port/toohuman_manifest.toml`.
-5. One codegen bug fixed by carving a shared-tail block
-   (`0x82EF071C` end=`0x82EF0764`, continuation as its own function).
-6. Runtime trap patched (`rexglue-sdk/src/system/function_dispatcher.cpp`) to
-   log unregistered indirect calls instead of aborting — each boot then reveals
-   more targets. 7 rounds of discovery+rebuild added 7 more functions:
-   `0x82A027C0, 0x823E7368, 0x827C9558, 0x828CD340, 0x82A0B928, 0x82A22018,
-   0x82B71E18`. Last run: **zero fatals, zero new discoveries**.
-7. Final image: 479 generated C++ files (252 MB source, 480 functions+chunks
-   incl. gap-fill), 175 compile units → `toohuman` (141 MB ELF, links clean).
+The launcher plays the original Microsoft Game Studios soundtrack through a
+host decoder because the guest's WMA Pro output is distorted. FFmpeg or
+GStreamer with the ASF and libav plugins decodes the track on first launch.
+The result is cached under `port/userdata/cache/logo-audio` and the game loads
+the 48 kHz 5.1 samples during the logo. Later clips and the menu return to
+the guest audio path. The guest can render the logo video more slowly than
+real time, so the soundtrack can finish before the picture. Use
+`--original-logo-audio` before the duration to reproduce the guest distortion.
 
-## Known issues / next steps
+## Keyboard and mouse
 
-- **Black screen**: the window presents, audio initializes, the GPU processes
-  real PM4 packets (pipelines built from the game's own VS/PS microcode), but
-  nothing visible yet. Likely stuck in the stubbed logo-movie phase (WMV files
-  exist on disc; no `XamMovie*`/XMedia calls appear in logs) or the resolve →
-  frontbuffer path. Things to try: check whether the guest is blocked on a
-  kernel primitive (`--log-level debug`), `--readback_resolve`,
-  `--host_present_from_non_ui_thread`, movie-player HLE.
-- One-time `ExecutePacketType3 overflow` at ring-buffer wrap — suspicious but
-  non-recurring; worth a look if frames stay empty.
-- `IoDismountVolumeByFileHandle` is stubbed (benign so far).
-- The runtime `InvalidFunctionTrap` patch should be reverted to `REX_FATAL`
-  for a release build (it currently only logs).
-- `librexgpu-xenos.so` is symlinked next to the binary; keep it there or pass
-  an absolute path to `--gpu_plugin`.
+| Input | Xbox 360 action |
+| --- | --- |
+| Enter or Space | A, confirm or jump |
+| Escape or Backspace | B, back or roll |
+| Arrow keys | D-pad |
+| W, A, S, D | Left stick, movement |
+| Mouse movement or I, J, K, L | Right stick, directional melee and ranged aim |
+| Left mouse or O | Right trigger, primary fire |
+| Right mouse or U | Left trigger, secondary fire |
+| Q and E | Left and right bumpers, camera and Ruiner |
+| R or middle mouse, F | Right and left stick clicks |
+| X and Y | X and Y, battle cry and spider |
+| P and Tab | Start and Back, pause and equipment |
 
-## Toolchain locations (this machine)
+Mouse movement maps to the game's right stick. Hold **Q** and move the mouse
+for the game's free-look camera. Add SDK flags after the duration to override
+bindings or sensitivity, for example `./run_game_reliable.sh 0 --mnk_mouse=false`.
+The controller actions follow the [original game manual](https://manuals.plus/m/234cec307f42970d5528f8159c4b7aa6a2a599344de294d79953a9d636c512f1.pdf#page=7).
 
-- SDK source + build: `/tmp/rexglue-sdk` (install: `out/install/linux-amd64`)
-- Clang 23: `/tmp/llvm-root/LLVM-23.1.2-Linux-X64/bin` (shims in `/tmp/llvm-shim`)
-- Rebuild codegen + binary:
-  ```bash
-  cd "/home/nick/Desktop/Coding/Roms/Too Human/port"
-  export PATH=/tmp/llvm-shim:/tmp/llvm-root/LLVM-23.1.2-Linux-X64/bin:$PATH
-  cmake --build out/build/linux-amd64-release --target toohuman_codegen
-  cmake --build out/build/linux-amd64-release --target toohuman
-  ```
+To reproduce the class-browsing test, launch with these rendering settings.
 
-Both `/tmp` locations are volatile — move them somewhere persistent
-(e.g. `~/toolchains/`) if you want the setup to survive a reboot.
+```bash
+./run_game_reliable.sh 0 --clear_memory_page_state=false \
+  --gpu_allow_invalid_fetch_constants=true --occlusion_query_enable=true
+```
+
+For scripted input, set `TOOHUMAN_INPUT_FILE` to a file containing five hex
+values `buttons lx ly rx ry` and optionally two trigger bytes `lt rt`. For
+example, `1000 0 0 0 0` presses A. Replace the file atomically when changing
+state during a run. `TOOHUMAN_AUTO_ADVANCE=1` sends three A presses after boot
+verification when no file is supplied. Normal launches use live input.
+
+## Build layout
+
+- The live native build and extracted disc on this machine are under
+  `/home/nick/Desktop/Coding/Roms/Too Human/`. The binary is
+  `port/out/build/linux-amd64-release/toohuman`.
+- The launcher prefers the current checkout if it contains a build. On other
+  layouts, set `TOOHUMAN_BUILD_DIR`, `TOOHUMAN_GAME_DATA_ROOT`,
+  `TOOHUMAN_USER_DATA_ROOT`, and `SDK_LIB` as needed. Use a separate user data
+  root for test characters and saves.
+- The local SDK is under `/home/nick/toolchains/rexglue-sdk`, pinned at
+  `bd833a2a` and patched with
+  [rexglue-runtime-patches.patch](patches/rexglue-runtime-patches.patch).
+  On a fresh SDK checkout at that commit, apply the patch from the SDK root with
+  `git apply /path/to/Too-Human-Recomp/patches/rexglue-runtime-patches.patch`.
+- The SDK install is in `out/install/linux-amd64`. Build it with
+  `cmake --preset linux-amd64` followed by
+  `cmake --build out/build/linux-amd64 --config Release --target install`.
+- The local build uses LLVM 23.1.2 under `/home/nick/toolchains`. Its
+  `llvm-shim` directory supplies the compiler names expected by the preset.
+  Run the port's `toohuman_codegen` target before compiling fresh generated
+  sources. Apply the
+  [generated-code edits](patches/generated-code-patches.md) before building
+  the `toohuman` target. Codegen rewrites the generated code when its inputs
+  change.
+- The local launcher picks up `/home/nick/toolchains/glib-schemas` for GTK
+  dialogs. This schema copy supplies the `antialiasing` key that the system
+  moved out of `org.gnome.settings-daemon.plugins.xsettings`.
+
+See [DEVLOG.md](DEVLOG.md) for debugging history and remaining guest driver,
+rendering, and character-flow issues.
