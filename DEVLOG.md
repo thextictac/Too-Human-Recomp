@@ -1547,3 +1547,30 @@ display, with no sound going to the headset.
   class-confirm / save-setup stall already recorded in sessions 29–31.
 - No SDK or runtime patch changed this session. The shipped patch still
   corresponds to the pinned SDK revision `bd833a2a`.
+
+## Session 34 — 2026-12-02 (boot race fixed at the SDK level)
+
+Chased the remaining ~30–40% first-attempt boot stall.
+
+- Instrumented `ExecutePacketType3_INDIRECT_BUFFER` to keep a 16-entry history
+  of indirect buffers and dump it on a PM4 parse failure. In stalled boots the
+  buffers at `0x1f480160`, `0x1f470ae0`, etc. contained float/vertex data
+  (`3f800000 439fc000 bf000000`) instead of the expected PM4 sequences
+  (`00000a31 01000000 ...`). The first ten submissions were identical between
+  stalled and healthy boots; divergence appeared only after the guest's third
+  `VdInitializeRingBuffer` (session 33 already noted the stall clusters there).
+- Ruled out a Type-3 length bug: added a diagnostic to `ExecutePacketType3_INTERRUPT`;
+  `count` was always 1, so the handler was not leaving unconsumed words.
+- **Fix**: serialize CP ring state changes onto the command processor thread.
+  `GraphicsSystem::InitializeRingBuffer` and `EnableReadPointerWriteBack` now
+  use `CommandProcessor::CallInThread`, and the `CP_RB_WPTR` MMIO path queues
+  `UpdateWritePointer` the same way. The guest can no longer mutate the CP's
+  read pointer / buffer base while the worker is decoding a batch, and ring
+  submissions stay in program order with reinitialization.
+- **Result**: 0 stalls in 40 consecutive cold boots (two batches of 20), versus
+  3/30 with only ring-init serialization and ~30–40% before any fix. Booted
+  sessions keep presenting (98k+ write-pointer updates in a long run) and
+  render correctly on `:99`: intro at ~28 fps, class-selection room at ~10 fps.
+- Patched SDK source re-exported to `patches/rexglue-runtime-patches.patch`
+  (both checkouts). Installed libraries rebuilt and verified; no game-side
+  binary change was needed.

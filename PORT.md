@@ -28,8 +28,10 @@ Press **Enter** to advance through the intro and title screens or confirm a menu
 item. The retry launcher allows eight startup attempts by default. Each has
 30 seconds to report input polls and five sustained frame-presentation
 intervals. A boot that starts emitting repeated PM4 ring decode errors is
-abandoned immediately and retried instead of waiting out the timeout. Set
-`RETRY_ATTEMPTS` or `TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
+abandoned immediately and retried instead of waiting out the timeout; with the
+serialized ring-state patch in `patches/` this path should not be needed
+(40/40 clean first-attempt boots in testing). Set `RETRY_ATTEMPTS` or
+`TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
 `./run_game.sh` runs a single attempt. An optional duration, such as
 `./run_game_reliable.sh 600`, starts counting after the boot check passes.
 
