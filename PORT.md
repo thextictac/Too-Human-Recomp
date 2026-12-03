@@ -1,78 +1,55 @@
-# Too Human — developer guide
+# Too Human native Linux port
 
-This guide covers the experimental native Linux build. For current project status see [README.md](README.md); for investigation history see [DEVLOG.md](DEVLOG.md).
+The ReXGlue build reaches Manage Characters, accepts a character name, and
+creates a local save when you confirm a class. A subsequent launch can find
+that character and start the opening cinematic. The launcher retries failed
+starts and keeps the process that passes its startup check. The opening
+campaign has been verified through player movement and the pause menu in
+the first chamber. Continue Campaign can reload the chamber from its autosave.
 
-## Requirements
+## Run the local build
 
-- Linux x86-64, a Vulkan-capable GPU and drivers.
-- A user-provided USA retail Xbox 360 disc and a disc extraction utility such as `extract-xiso`.
-- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), pinned to `bd833a2a` (0.10.0 development toolchain).
-- Clang/LLVM with C++23 support, CMake 3.25 or newer with preset version 6 support, and Ninja.
-- Python 3.11+, X11/Xwayland for launching; Xvfb and `xdpyinfo` for headless testing.
-- FFmpeg or GStreamer with ASF/libav plugins for the startup soundtrack workaround.
-
-## Build
-
-Clone this repository and extract your own disc into `extracted/` at the repository root. On Linux, rename the entrypoint to `extracted/default.xex` if necessary.
+For automated or headless work, use the isolated runner. It puts the game on an
+Xvfb display and routes only the game's SDL audio to ALSA's `null` device, so
+the desktop display and the system's default audio sink are untouched:
 
 ```bash
-git clone https://github.com/thextictac/Too-Human-Recomp.git
-git clone https://github.com/rexglue/rexglue-sdk.git
-cd rexglue-sdk
-git checkout bd833a2a
-git apply ../Too-Human-Recomp/patches/rexglue-runtime-patches.patch
-cmake --preset linux-amd64
-cmake --build out/build/linux-amd64 --config Release --target install
+./run_game_virtual.sh          # Xvfb :99, audio to ALSA null
 ```
 
-From the port directory, configure and generate the game code:
+`TOOHUMAN_VDISPLAY` selects the virtual display (default `:99`). Both launchers
+keep the SDK's default guest vblank timing. On hardware with a second graphics
+queue, Vulkan puts window presentation on that queue and keeps guest rendering
+on the first queue. Do not set
+`SDL_AUDIODRIVER=dummy`: the guest audio worker needs a timed device and stalls
+boot when SDL does not drive callbacks.
 
-```bash
-cd ../Too-Human-Recomp/port
-cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue-sdk/out/install/linux-amd64
-cmake --build --preset linux-amd64-release --target toohuman_codegen
-```
+To play on the desktop with normal audio, run `./run_game_reliable.sh` instead.
 
-Apply the [generated-code edits](patches/generated-code-patches.md) before compiling. Codegen rewrites generated files when its inputs change; reapply the edits when necessary.
+The launcher uses Python 3.11 or newer and X11/Xwayland. It keeps the game
+open until you close it.
+Press **Enter** to advance through the intro and title screens or confirm a menu
+item. The retry launcher allows eight startup attempts by default. Each has
+30 seconds to report input polls and five sustained frame-presentation
+intervals. A boot that starts emitting repeated PM4 ring decode errors is
+abandoned immediately and retried instead of waiting out the timeout; with the
+serialized ring-state patch in `patches/` this path should not be needed
+(40/40 clean first-attempt boots in testing). Set `RETRY_ATTEMPTS` or
+`TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
+`./run_game.sh` runs a single attempt. An optional duration, such as
+`./run_game_reliable.sh 600`, starts counting after the boot check passes.
 
-```bash
-cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue-sdk/out/install/linux-amd64
-cmake --build --preset linux-amd64-release --target toohuman
-```
+An attempt writes its own `logs/launch-*/toohuman.log` next to the built binary.
+The launcher prints the log path, game PID, and loaded runtime library paths and
+fingerprints. The patched Linux runtime uses an anonymous memory descriptor for
+guest shared memory, so a failed attempt releases it when the process exits.
 
-Replace the SDK path with the absolute path to the installation. The port preset expects `clang-20` and `clang++-20`; the development build uses LLVM 23.1.2 with compiler-name shims. Adjust the compiler paths or provide equivalent shims if needed. These commands describe the existing development workflow; a clean independent build is not yet verified.
+The guest plays the original Microsoft Game Studios logo soundtrack by
+default. To compare playback, run `./run_game_reliable.sh --host-logo-audio 0`.
+That option decodes the track with FFmpeg or GStreamer, caches it under
+`port/userdata/cache/logo-audio`, and substitutes it during the logo.
 
-## Run
-
-From the repository root:
-
-```bash
-./run_game_reliable.sh         # Desktop, retry unsuccessful boots
-./run_game_virtual.sh          # Isolated Xvfb display and null audio
-./run_game.sh                  # Single attempt
-./run_game_reliable.sh 600     # Stop after 600 seconds of verified runtime
-```
-
-The retry launcher retains the successful process and writes a separate `logs/launch-*/toohuman.log` beside the built binary for each attempt. It checks input polling and five sustained presentation intervals; repeated PM4 decode failures during startup trigger an early retry. The patched runtime serializes command-processor ring updates (40/40 cold boots passed in the recorded test).
-
-| Environment variable | Purpose |
-| --- | --- |
-| `TOOHUMAN_BUILD_DIR` | Directory containing the native binary |
-| `TOOHUMAN_GAME_DATA_ROOT` | Extracted disc directory |
-| `TOOHUMAN_USER_DATA_ROOT` | Separate profile/save directory |
-| `SDK_LIB` | Patched SDK library directory |
-| `RETRY_ATTEMPTS` | Retry count (default 8) |
-| `TOOHUMAN_BOOT_TIMEOUT` | Startup timeout in seconds (default 30) |
-| `TOOHUMAN_VDISPLAY` | Virtual display (default :99) |
-| `TOOHUMAN_VSCREEN` | Virtual screen geometry (default 1920x1080x24) |
-
-The launcher prefers a built local checkout and otherwise has development-machine fallbacks. Set the paths explicitly on another system. The binary is normally at `port/out/build/linux-amd64-release/toohuman`.
-
-The virtual runner uses ALSA's `null` PCM only for the game process. Do not use `SDL_AUDIODRIVER=dummy`: boot stalls without timed audio callbacks. Virtual runs default to `--vsync=false`; pass `--vsync=true` after the duration to override it.
-
-The startup logo soundtrack is decoded from the user's original WMV into cached 48 kHz 5.1 PCM, then mixed by the runtime. Later audio uses the guest path. The soundtrack can finish before the slower guest video. Pass `--original-logo-audio` before the duration to reproduce the original guest audio distortion.
-
-## Controls
+## Keyboard and mouse
 
 | Input | Xbox 360 action |
 | --- | --- |
@@ -80,7 +57,7 @@ The startup logo soundtrack is decoded from the user's original WMV into cached 
 | Escape or Backspace | B, back or roll |
 | Arrow keys | D-pad |
 | W, A, S, D | Left stick, movement |
-| Mouse or I, J, K, L | Right stick, directional melee and ranged aim |
+| Mouse movement or I, J, K, L | Right stick, directional melee and ranged aim |
 | Left mouse or O | Right trigger, primary fire |
 | Right mouse or U | Left trigger, secondary fire |
 | Q and E | Left and right bumpers, camera and Ruiner |
@@ -88,28 +65,63 @@ The startup logo soundtrack is decoded from the user's original WMV into cached 
 | X and Y | X and Y, battle cry and spider |
 | P and Tab | Start and Back, pause and equipment |
 
-Hold Q and move the mouse for free look. SDK flags can follow the duration (use 0 for an unlimited run), e.g. `./run_game_reliable.sh 0 --mnk_mouse=false`.
+Mouse movement maps to the game's right stick. Hold **Q** and move the mouse
+for the game's free-look camera. Add SDK flags after the duration to override
+bindings or sensitivity, for example `./run_game_reliable.sh 0 --mnk_mouse=false`.
+The controller actions follow the [original game manual](https://manuals.plus/m/234cec307f42970d5528f8159c4b7aa6a2a599344de294d79953a9d636c512f1.pdf#page=7).
 
-## Debugging
+On a fresh profile, choose **Start Campaign** and wait for save-device
+selection to finish. When the menu becomes interactive, confirm **Start
+Campaign** again, then select a **New Character** slot. Type the name into
+the keyboard dialog and confirm it. Press **Enter** to open the detailed
+class chooser, use the arrow keys to browse, then press **Enter** to confirm
+the class. The game writes the character save and begins loading the campaign.
+When Baldur is standing in the snowy doorway, hold **W** to walk into the
+chamber. The camera follows him and the HUD appears after he crosses the
+entrance.
 
-The following rendering settings were used in gameplay-scene tests; they are experimental, not a general rendering fix:
+The launcher uses `--clear_memory_page_state=false` and
+`--gpu_allow_invalid_fetch_constants=true` for the title's rendering path.
+Explicit game flags after the duration override these defaults.
 
-```bash
-./run_game_reliable.sh 0 --clear_memory_page_state=false \
-  --gpu_allow_invalid_fetch_constants=true --occlusion_query_enable=true
-```
+Add `--log_noisy=true` after the duration to record the kernel import and
+GPU write-pointer traces during debugging.
 
-For scripted controller input, set `TOOHUMAN_INPUT_FILE` to a file with five hexadecimal values (`buttons lx ly rx ry`) and optionally two trigger bytes (`lt rt`). For example, `1000 0 0 0 0` presses A. Replace the file atomically to change input. `TOOHUMAN_AUTO_ADVANCE=1` sends three A presses after boot verification if no file is supplied.
+For scripted input, set `TOOHUMAN_INPUT_FILE` to a file containing five hex
+values `buttons lx ly rx ry` and optionally two trigger bytes `lt rt`. For
+example, `1000 0 0 0 0` presses A. Replace the file atomically when changing
+state during a run. `TOOHUMAN_AUTO_ADVANCE=1` sends three A presses after boot
+verification when no file is supplied. Normal launches use live input.
 
-`TOOHUMAN_KEYSTROKE=1` enables the experimental keystroke path. It no longer prevented boot in the recorded post-fix tests, but headless XAM text entry and new-character/save creation are still unresolved.
+## Build layout
 
-The development machine uses a local GTK schema compatibility directory for dialogs; on systems with a missing `antialiasing` key in `org.gnome.settings-daemon.plugins.xsettings`, review that environment-specific workaround in the development log.
+- The launcher prefers `port/out/build/linux-amd64-release/toohuman` in
+  this checkout. The original extraction on this machine is under
+  `/home/nick/Desktop/Coding/Roms/Too Human/extracted`.
+- The Linux build stages the runtime and Xenos plugin beside the executable.
+  On other layouts, set `TOOHUMAN_BUILD_DIR`, `TOOHUMAN_GAME_DATA_ROOT`,
+  `TOOHUMAN_USER_DATA_ROOT`, and `SDK_LIB` as needed. Use a separate user data
+  root for test characters and saves.
+- The local SDK is under `/home/nick/toolchains/rexglue-sdk`, pinned at
+  `bd833a2a` and patched with
+  [rexglue-runtime-patches.patch](patches/rexglue-runtime-patches.patch).
+  On a fresh SDK checkout at that commit, apply the patch from the SDK root with
+  `git apply /path/to/Too-Human-Recomp/patches/rexglue-runtime-patches.patch`.
+- The SDK install is in `out/install/linux-amd64`. Build it with
+  `cmake --preset linux-amd64` followed by
+  `cmake --build out/build/linux-amd64 --config Release --target install`.
+  This checkout's build uses an isolated SDK install under
+  `port/out/sdk-linux-amd64`.
+- The local build uses LLVM 23.1.2 under `/home/nick/toolchains`. Its
+  `llvm-shim` directory supplies the compiler names expected by the preset.
+  Run the port's `toohuman_codegen` target before compiling fresh generated
+  sources. Apply the
+  [generated-code edits](patches/generated-code-patches.md) before building
+  the `toohuman` target. Codegen rewrites the generated code when its inputs
+  change.
+- The local launcher picks up `/home/nick/toolchains/glib-schemas` for GTK
+  dialogs. This schema copy supplies the `antialiasing` key that the system
+  moved out of `org.gnome.settings-daemon.plugins.xsettings`.
 
-## Known issues
-
-- Gameplay character materials and environment rendering remain incorrect, despite verified texture fetches.
-- Frame time increases from roughly 33 ms to 98 ms in sustained gameplay. Null-audio pacing delays the slowdown; the remaining guest ring-submit loop is under investigation.
-- Title and menu navigation work, but new character creation, save/profile handling and headless text input are not reliable.
-- Normal campaign progression, full gameplay audio and portability are unverified.
-
-See [DEVLOG.md](DEVLOG.md) for measurements, reverted experiments and the latest debugging findings.
+See [DEVLOG.md](DEVLOG.md) for debugging history and remaining guest driver,
+rendering, and character-flow issues.

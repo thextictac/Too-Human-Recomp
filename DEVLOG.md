@@ -1696,3 +1696,126 @@ and a fresh cold boot per trial.
   Campaign; no save files appeared under `port/userdata`. XAM text input is not
   reachable through XSendEvent on the headless display, so name entry remains
   blocked there.
+
+## Session 40 — 2026-12-02 (character creation and save validation)
+
+- With the normal keyboard driver and XTest events aimed at the focused
+  Xvfb window, **Start Campaign** on an empty profile led to save-device
+  selection and then Manage Characters. The name dialog accepted normal
+  keyboard input. The detailed class chooser opened after the wide class
+  preview, and the right arrow moved from Champion to Commando.
+- The GPU workaround now uses the registered interrupt context as its
+  device pointer. At a class-room transition the old `VdGlobalDevice`
+  lookup returned `0x3F19999A`, which the workaround treated as writable
+  guest memory. The command processor now protects its callback queue
+  across producer threads and clears the previous write index when
+  reinitializing a ring.
+- The save path passed the encrypted allocation address directly to
+  `NtFreeEncryptedMemory`. The SDK used the first word of the allocation as
+  a page index. It now releases the actual allocation in the encrypted heap.
+  The test build freed the title's save buffers at `0x8C000000` and above.
+- The title uses `0x827709A0` as an indirect buffer-copy callback when
+  writing and checking the 20-byte save hashes. Adding this entry to the
+  manifest restored save validation. A native build created `TH1_SaveGame0`
+  and `TH1_UserProfile` on a clean profile. A cold restart read the save and
+  listed the named character on the main menu.
+- Confirming a class starts loading the campaign. Registering indirect
+  calls from the streaming and scene paths restored the opening cinematic
+  from the ship through the entrance to the mural chamber.
+- The saved Commando loaded from the main menu on subsequent cold starts.
+  A 730-second isolated run reached the mural chamber and continued
+  presenting frames. Keyboard events reached the guest, but movement and
+  pausing were still unverified at the last camera shot.
+- The runtime trace exposed four unresolved virtual calls during the chamber
+  load. With those registered, a fresh boot from the same character save
+  played through the entrance sequence and handed over control. Forward,
+  left, and right movement, pause, and resume all responded to keyboard input.
+  The HUD appeared and the first in-game autosave changed the save payload.
+- A cold restart of that profile showed Continue Campaign. Selecting it
+  loaded directly into the first chamber with the HUD and movement available.
+  A second restart reproduced this with no extra launcher flags.
+- The rebuilt executable passed three cold boot checks on the first attempt
+  with the SDK's default rendering settings. The launcher uses the two
+  rendering overrides tested through the first chamber by default.
+- The release build stages its patched SDK runtime and Xenos plugin
+  alongside the executable. The launcher prints the loaded paths and
+  fingerprints so development runs can verify which runtime was used.
+
+## Session 41 — 2026-12-02 (Vulkan presentation during the opening cinematic)
+
+- On the stock build, the 1280×720 Xvfb run settled at about 10 guest swaps
+  per second. Debugger samples found the command processor waiting for
+  `VulkanDevice::AcquireQueue` while the presenter was inside NVIDIA's XCB
+  image upload. In the same run, changing only the host window to 640×360
+  raised the rate to 39 swaps per second. Restoring 1280×720 brought it
+  back to about 10. Waking the command processor explicitly on queue
+  insertion left the slowdown in place, so that experiment was reverted.
+- When the graphics family has a second Vulkan queue, the presenter now uses
+  it for `vkQueuePresentKHR`. Guest rendering and composition submit on the
+  first queue. Presentation semaphores are tied to swapchain images, and
+  retirement waits for the present queue after draining rendering. The
+  semaphore change backports the
+  [SDK fix for swapchain semaphore ownership](https://github.com/rexglue/rexglue-sdk/commit/18e4581).
+- With the same guest vblank setting and 1280×720 window, the 30–90 second
+  window improved from 9.82 to 58.78 swaps per second. Median swap interval
+  dropped from 98.00 to 16.99 ms and the 95th percentile from 129.91 to
+  20.99 ms. The new build played the opening through the first chamber and
+  accepted pause. The virtual launcher now keeps the default guest vblank
+  timing. An unpaced run stalled on the title screen after exceeding 140
+  swaps per second.
+- The staged release reloaded the first autosave and moved after four
+  swapchain recreations. Khronos validation was enabled and reported no
+  semaphore reuse or swapchain retirement violations in that run.
+- With the native logo soundtrack replacement disabled, five live
+  blocks at the logo voice's mixer input matched the independently
+  decoded disc soundtrack above 0.99999 normalized correlation. The
+  voice has six channels and selects the float32 mixer path at
+  `0x82A1C2B8`. An isolated recording through ALSA's file plugin, with
+  the replacement disabled, matched the disc's stereo downmix over
+  the full 8.83-second track at 0.991 left and 0.989 right. The guest
+  soundtrack is now the launcher default. The cause of the old
+  distortion was not established. A separate XMA decode warning
+  persists near the outdoor landing.
+
+## Session 42 — 2026-12-02 (landing audio and control handoff)
+
+- The landing XMA trace reached packet 61 of a 64-packet input block. This
+  packet carries a continuation with a skip count of two. The SDK looked at
+  the next physical packet, which contained padding, and interpreted its
+  zero-length frame as audio. The packet lookup now follows the stream's
+  skip count across continuation packets. The captured block and a synthetic
+  interleaved stream both reproduced the bad offset before the change and
+  returned the expected offsets afterward.
+- The opening played through the ship, outdoor landing, and snowy entrance
+  with no XMA warning on that route. Movement is already active while the
+  camera frames Baldur from inside the doorway. Walking across the threshold
+  switched the camera, displayed the HUD, and updated the autosave. The
+  staged release repeated that unskipped route and changed the save payload.
+- Restoring the chamber autosave with the launcher defaults displayed the
+  textured mural and HUD. A separate run with the SDK's frame-end memory-page
+  update enabled hit a guest read fault while loading and reported another
+  zero-length XMA frame. That run did not reach the same camera, so it
+  cannot establish the page update's effect on rendered materials.
+- Per-call kernel diagnostics and ring write-pointer messages now require
+  `--log_noisy=true`. In two 55-second runs at the first chamber, the
+  default log fell from 53,669,256 to 1,168,317 bytes. Boot, faults, and guest
+  swap rate remain visible in the default log. The staged release cold-booted
+  on the first attempt, restored the chamber autosave, and emitted both
+  detailed traces on a separate verbose boot.
+- At 1280×720 on Xvfb, sampling the actual window pixels during 12 seconds
+  of movement from the same chamber autosave showed 9.8 distinct updates per
+  second on the shared-queue baseline and 27.2 on the staged release. The
+  95th percentile between observed changes fell from 141.7 to 61.7 ms.
+  Disabling immediate present produced 29.9 updates per second and a 48.9
+  ms 95th percentile in a single run. The default present mode is unchanged.
+  These are Xvfb measurements. The guest swap counter can report more
+  updates than become visible in the window.
+- A fresh profile on the staged release showed textured armor and correctly
+  shaped button prompts in the wide class lineup and all five class previews.
+  This matches the materials and prompts in a
+  [class lineup screenshot from the Xbox 360 version](https://gamefabrique.com/storage/screenshots/xbox360/too-human-01.png).
+  The same previews also worked on the older shared-queue runtime with the
+  launcher's current graphics defaults and guest vblank timing. Changing guest
+  vblank, frame-end memory-page updates, and invalid fetch handling one at
+  a time on that runtime left the sampled previews textured. The trigger
+  for the earlier color corruption remains unknown.

@@ -47,7 +47,5 @@ if [ "$#" -eq 0 ] || [ "${1#-}" != "$1" ]; then
 fi
 duration=$1
 shift
-# On the virtual display, FIFO presentation only adds latency: with vsync off
-# the ~33ms region lasted ~20s longer before the guest-side ramp. Explicit
-# --vsync flags from the caller come later and win.
-"$repo_dir/run_game_reliable.sh" "$duration" --vsync=false "$@"
+# Use the same guest vblank timing as the desktop launcher.
+"$repo_dir/run_game_reliable.sh" "$duration" "$@"

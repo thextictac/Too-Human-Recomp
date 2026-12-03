@@ -2,7 +2,7 @@
 
 [project]
 name = "toohuman"
-sdk_version = "0.10.0"
+sdk_version = "0.10.1"
 game_root = "../extracted"
 
 [entrypoint]
@@ -40,3 +40,73 @@ end = 0x82EF0764
 [entrypoint.functions."0x82A22018"]
 # Discovery round 3 (UE3 shader backend path)
 [entrypoint.functions."0x82B71E18"]
+
+# Indirect buffer-copy callback used when serializing character saves.
+[entrypoint.functions."0x827709A0"]
+end = 0x827709B4
+
+# Indirect entry points reached while loading the opening campaign scene.
+[entrypoint.functions."0x824E7808"]
+end = 0x824E7838
+[entrypoint.functions."0x82596F88"]
+end = 0x82596F98
+[entrypoint.functions."0x82644618"]
+end = 0x82644650
+[entrypoint.functions."0x82644D18"]
+end = 0x82644D20
+[entrypoint.functions."0x82896860"]
+end = 0x82896908
+
+# Virtual-call wrappers used throughout the opening scene.
+[entrypoint.functions."0x829CBCD8"]
+end = 0x829CBCE8
+[entrypoint.functions."0x829CBCE8"]
+end = 0x829CBCF8
+[entrypoint.functions."0x829CBCF8"]
+end = 0x829CBD08
+[entrypoint.functions."0x829CBD08"]
+end = 0x829CBD18
+[entrypoint.functions."0x829CBD18"]
+end = 0x829CBD28
+[entrypoint.functions."0x829CBD28"]
+end = 0x829CBD38
+[entrypoint.functions."0x829CBD38"]
+end = 0x829CBD48
+[entrypoint.functions."0x829CBD48"]
+end = 0x829CBD58
+
+# Indirect callbacks observed between boot and the first campaign room.
+[entrypoint.functions."0x823E72F8"]
+end = 0x823E7300
+[entrypoint.functions."0x824E3D20"]
+end = 0x824E3D30
+[entrypoint.functions."0x8264F818"]
+end = 0x8264F890
+[entrypoint.functions."0x8271B150"]
+end = 0x8271B164
+[entrypoint.functions."0x827EE648"]
+end = 0x827EE654
+[entrypoint.functions."0x8292D4B0"]
+end = 0x8292D4C4
+[entrypoint.functions."0x829736F0"]
+end = 0x829736F4
+[entrypoint.functions."0x82985F08"]
+end = 0x82985F28
+[entrypoint.functions."0x82985F28"]
+end = 0x82985F48
+[entrypoint.functions."0x829C8090"]
+end = 0x829C80B4
+[entrypoint.functions."0x82A0CA40"]
+end = 0x82A0CA48
+[entrypoint.functions."0x82A0F9D8"]
+end = 0x82A0F9E0
+
+# Virtual dispatch reached in the mural chamber.
+[entrypoint.functions."0x824D07B8"]
+end = 0x824D07E4
+[entrypoint.functions."0x828ADA80"]
+end = 0x828ADA90
+[entrypoint.functions."0x828ADA90"]
+end = 0x828ADAA0
+[entrypoint.functions."0x829CBCC8"]
+end = 0x829CBCD8

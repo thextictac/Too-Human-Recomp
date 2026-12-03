@@ -286,8 +286,12 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--attempts", type=int, default=1)
-    parser.add_argument("--original-logo-audio", action="store_true",
-                        help="play the Microsoft startup logo's distorted audio for debugging")
+    logo_audio = parser.add_mutually_exclusive_group()
+    logo_audio.add_argument("--host-logo-audio", action="store_true",
+                            help="substitute the host-decoded Microsoft logo soundtrack")
+    logo_audio.add_argument("--original-logo-audio", dest="host_logo_audio", action="store_false",
+                            help="use the guest's Microsoft logo audio (default)")
+    parser.set_defaults(host_logo_audio=False)
     parser.add_argument("duration", nargs="?", type=int, default=0,
                         help="seconds to play after boot, or 0 to run until closed")
     parser.add_argument("game_args", nargs=argparse.REMAINDER,
@@ -321,7 +325,10 @@ def main():
     schemas = toolchains / "glib-schemas"
     if schemas.is_dir():
         environment.setdefault("GSETTINGS_SCHEMA_DIR", str(schemas))
-    sdk_lib = path_setting("SDK_LIB", toolchains / "rexglue-sdk/out/install/linux-amd64/lib")
+    default_sdk_lib = build if (build / "librexruntime.so").is_file() else (
+        toolchains / "rexglue-sdk/out/install/linux-amd64/lib"
+    )
+    sdk_lib = path_setting("SDK_LIB", default_sdk_lib)
     if sdk_lib.is_dir():
         environment["LD_LIBRARY_PATH"] = os.pathsep.join(
             filter(None, [str(sdk_lib), environment.get("LD_LIBRARY_PATH")])
@@ -335,6 +342,8 @@ def main():
         "--protect_zero=false",
         "--vulkan_async_skip_incomplete_frames=false",
         "--async_shader_compilation=false",
+        "--clear_memory_page_state=false",
+        "--gpu_allow_invalid_fetch_constants=true",
         "--mnk_mode=true",
         "--mnk_mouse=true",
         "--mnk_sensitivity=3",
@@ -350,7 +359,7 @@ def main():
         except BlockingIOError:
             say(f"A launcher is already running the build in {build}")
             return 1
-        if not args.original_logo_audio:
+        if args.host_logo_audio:
             try:
                 logo_pcm = prepare_logo_pcm(game_data, user_data)
             except (OSError, RuntimeError) as error:

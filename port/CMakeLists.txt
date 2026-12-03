@@ -21,4 +21,13 @@ else()
     add_executable(toohuman ${TOOHUMAN_SOURCES})
 endif()
 
-rexglue_setup_target(toohuman)
+rexglue_setup_target(toohuman GPU_PLUGINS xenos)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_custom_command(TARGET toohuman POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different
+            $<TARGET_FILE:rex::runtime>
+            $<TARGET_FILE_DIR:toohuman>
+        VERBATIM
+    )
+endif()

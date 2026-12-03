@@ -48,6 +48,26 @@ index 789315c9..113be571 100644
  };
 
  }  // namespace rex::filesystem
+diff --git a/include/rex/graphics/command_processor.h b/include/rex/graphics/command_processor.h
+index da8e4324..8d446694 100644
+--- a/include/rex/graphics/command_processor.h
++++ b/include/rex/graphics/command_processor.h
+@@ -139,6 +139,7 @@ class CommandProcessor {
+   };
+
+   void WorkerThreadMain();
++  bool HasPendingFunctions();
+   virtual bool SetupContext() = 0;
+   virtual void ShutdownContext() = 0;
+
+@@ -238,6 +239,7 @@ class CommandProcessor {
+   std::atomic<bool> worker_running_;
+   system::object_ref<system::XHostThread> worker_thread_;
+
++  std::mutex pending_fns_mutex_;
+   std::queue<std::function<void()>> pending_fns_;
+
+   // MicroEngine binary from PM4_ME_INIT
 diff --git a/include/rex/graphics/shared_memory.h b/include/rex/graphics/shared_memory.h
 index 4d85a2b5..93fd49fd 100644
 --- a/include/rex/graphics/shared_memory.h
@@ -63,7 +83,7 @@ index 4d85a2b5..93fd49fd 100644
    SharedMemory(memory::Memory& memory);
    // Call in implementation-specific initialization.
 diff --git a/include/rex/hook.h b/include/rex/hook.h
-index 4ce4f9b9..e50f6cb4 100644
+index 4ce4f9b9..582e146d 100644
 --- a/include/rex/hook.h
 +++ b/include/rex/hook.h
 @@ -11,7 +11,9 @@
@@ -76,65 +96,117 @@ index 4ce4f9b9..e50f6cb4 100644
  #include <tuple>
  #include <type_traits>
 
-@@ -69,10 +71,56 @@
+@@ -69,8 +71,51 @@
    }
 
  // Export: hook + register in global registry for kernel ordinal lookup.
 -#define REX_EXPORT(name, function) \
 -  REX_HOOK(name, function)         \
-+// PORT DIAGNOSTIC: wrapper logs the first 40 invocations of every kernel
-+// export (imports are direct host calls and never pass through the
-+// FunctionDispatcher). Drop the PD block once the port reaches gameplay.
-+#define REX_EXPORT(name, function)                                                \
-+  static void name##_impl(PPCContext& __restrict ctx, uint8_t* base) {            \
-+    rex::ppc::HostToGuestFunction<function>(ctx, base);                           \
-+  }                                                                               \
-+  extern "C" REX_FUNC(name) {                                                     \
-+    static std::atomic<uint64_t> pd_cnt{0};                                       \
-+    uint64_t pd_n = pd_cnt.fetch_add(1, std::memory_order_relaxed) + 1;           \
-+    if (pd_n <= 40 || pd_n % 200 == 0) {                                          \
-+      REXCPU_INFO("[port-diag] CALL " #name " ({})", pd_n);                       \
-+    }                                                                             \
-+    /* PORT DIAGNOSTIC: argument tracer for Ke*Set/Wait/Reset/Pulse calls. */     \
-+    {                                                                             \
-+      static constexpr std::string_view pd_name = #name;                           \
-+      /* Export names carry the __imp__ prefix, so match anywhere in the name. */ \
-+      static constexpr bool pd_is_ke_sync =                                       \
-+          pd_name.find("Ke") != std::string_view::npos &&                         \
-+          (pd_name.find("Set") != std::string_view::npos ||                        \
-+           pd_name.find("Wait") != std::string_view::npos ||                       \
-+           pd_name.find("Reset") != std::string_view::npos ||                      \
-+           pd_name.find("Pulse") != std::string_view::npos);                       \
-+      if constexpr (pd_is_ke_sync) {                                              \
-+        static std::atomic<uint64_t> pd_arg_cnt{0};                               \
-+        if (pd_arg_cnt.fetch_add(1, std::memory_order_relaxed) < 20000) {         \
-+          REXCPU_INFO("[port-diag] ARG " #name                                     \
-+                      " r3={:08x} r4={:08x} r5={:08x} r6={:08x} lr={:08x}",      \
-+                      ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32,              \
-+                      (uint32_t)ctx.lr);                                           \
-+        }                                                                         \
-+      }                                                                           \
-+      /* File I/O is capped by the 40-call CALL tracer; keep a sparse counter. */ \
-+      static constexpr bool pd_is_file_io =                                       \
-+          pd_name.find("NtReadFile") != std::string_view::npos ||                  \
-+          pd_name.find("NtWriteFile") != std::string_view::npos ||                 \
-+          pd_name.find("NtCreateFile") != std::string_view::npos;                  \
-+      if constexpr (pd_is_file_io) {                                              \
-+        static std::atomic<uint64_t> pd_io_cnt{0};                                \
-+        uint64_t pd_n = pd_io_cnt.fetch_add(1, std::memory_order_relaxed) + 1;    \
-+        if (pd_n % 50 == 0) {                                                     \
-+          REXCPU_INFO("[port-diag] IO " #name " (#{})", pd_n);                    \
-+        }                                                                         \
-+      }                                                                           \
-+    }                                                                             \
-+    name##_impl(ctx, base);                                                       \
-+  }                                                                               \
++// The port call trace can be enabled with log_noisy during debugging.
++#define REX_EXPORT(name, function)                                                           \
++  static void name##_impl(PPCContext& __restrict ctx, uint8_t* base) {                       \
++    rex::ppc::HostToGuestFunction<function>(ctx, base);                                      \
++  }                                                                                          \
++  extern "C" REX_FUNC(name) {                                                                \
++    if (REXCVAR_GET(log_noisy)) {                                                            \
++      static std::atomic<uint64_t> pd_cnt{0};                                                \
++      uint64_t pd_n = pd_cnt.fetch_add(1, std::memory_order_relaxed) + 1;                    \
++      if (pd_n <= 40 || pd_n % 200 == 0) {                                                   \
++        REXCPU_INFO("[port-diag] CALL " #name " ({})", pd_n);                                \
++      }                                                                                      \
++      /* PORT DIAGNOSTIC: argument tracer for Ke*Set/Wait/Reset/Pulse calls. */              \
++      static constexpr std::string_view pd_name = #name;                                     \
++      /* Export names carry the __imp__ prefix, so match anywhere in the name. */            \
++      static constexpr bool pd_is_ke_sync =                                                  \
++          pd_name.find("Ke") != std::string_view::npos &&                                    \
++          (pd_name.find("Set") != std::string_view::npos ||                                  \
++           pd_name.find("Wait") != std::string_view::npos ||                                 \
++           pd_name.find("Reset") != std::string_view::npos ||                                \
++           pd_name.find("Pulse") != std::string_view::npos);                                 \
++      if constexpr (pd_is_ke_sync) {                                                         \
++        static std::atomic<uint64_t> pd_arg_cnt{0};                                          \
++        if (pd_arg_cnt.fetch_add(1, std::memory_order_relaxed) < 20000) {                    \
++          REXCPU_INFO("[port-diag] ARG " #name                                               \
++                      " r3={:08x} r4={:08x} r5={:08x} r6={:08x} lr={:08x}",                  \
++                      ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r6.u32,                        \
++                      (uint32_t)ctx.lr);                                                     \
++        }                                                                                    \
++      }                                                                                      \
++      /* File I/O is capped by the 40-call CALL tracer; keep a sparse counter. */            \
++      static constexpr bool pd_is_file_io =                                                  \
++          pd_name.find("NtReadFile") != std::string_view::npos ||                            \
++          pd_name.find("NtWriteFile") != std::string_view::npos ||                           \
++          pd_name.find("NtCreateFile") != std::string_view::npos;                            \
++      if constexpr (pd_is_file_io) {                                                         \
++        static std::atomic<uint64_t> pd_io_cnt{0};                                           \
++        uint64_t pd_n = pd_io_cnt.fetch_add(1, std::memory_order_relaxed) + 1;               \
++        if (pd_n % 50 == 0) {                                                                \
++          REXCPU_INFO("[port-diag] IO " #name " (#{})", pd_n);                               \
++        }                                                                                    \
++      }                                                                                      \
++    }                                                                                        \
++    name##_impl(ctx, base);                                                                  \
++  }                                                                                          \
    static rex::ppc::detail::PPCFuncRegistrar _ppc_reg_##name(#name, &name);
 
-+
  #define REX_EXPORT_STUB(name) \
-   REX_STUB(name)              \
-   static rex::ppc::detail::PPCFuncRegistrar _ppc_reg_##name(#name, &name);
+diff --git a/include/rex/ui/vulkan/functions/device_1_0.inc b/include/rex/ui/vulkan/functions/device_1_0.inc
+index aa55a4a2..896d341e 100644
+--- a/include/rex/ui/vulkan/functions/device_1_0.inc
++++ b/include/rex/ui/vulkan/functions/device_1_0.inc
+@@ -79,6 +79,7 @@ XE_UI_VULKAN_FUNCTION(vkResetDescriptorPool)
+ XE_UI_VULKAN_FUNCTION(vkResetFences)
+ XE_UI_VULKAN_FUNCTION(vkQueueBindSparse)
+ XE_UI_VULKAN_FUNCTION(vkQueueSubmit)
++XE_UI_VULKAN_FUNCTION(vkQueueWaitIdle)
+ XE_UI_VULKAN_FUNCTION(vkUnmapMemory)
+ XE_UI_VULKAN_FUNCTION(vkUpdateDescriptorSets)
+ XE_UI_VULKAN_FUNCTION(vkWaitForFences)
+diff --git a/include/rex/ui/vulkan/presenter.h b/include/rex/ui/vulkan/presenter.h
+index 56ee43bf..3cf6b058 100644
+--- a/include/rex/ui/vulkan/presenter.h
++++ b/include/rex/ui/vulkan/presenter.h
+@@ -281,7 +281,6 @@ class VulkanPresenter final : public Presenter {
+       ~Submission();
+
+       VkSemaphore acquire_semaphore() const { return acquire_semaphore_; }
+-      VkSemaphore present_semaphore() const { return present_semaphore_; }
+       VkCommandPool draw_command_pool() const { return draw_command_pool_; }
+       VkCommandBuffer draw_command_buffer() const { return draw_command_buffer_; }
+
+@@ -292,7 +291,6 @@ class VulkanPresenter final : public Presenter {
+
+       const VulkanDevice* vulkan_device_;
+       VkSemaphore acquire_semaphore_ = VK_NULL_HANDLE;
+-      VkSemaphore present_semaphore_ = VK_NULL_HANDLE;
+       VkCommandPool draw_command_pool_ = VK_NULL_HANDLE;
+       VkCommandBuffer draw_command_buffer_ = VK_NULL_HANDLE;
+     };
+@@ -355,9 +353,8 @@ class VulkanPresenter final : public Presenter {
+         VkFormat& image_format_out, VkExtent2D& image_extent_out, bool& is_fifo_out,
+         bool& ui_surface_unusable_out);
+
+-    // Destroys the swapchain and its derivatives, nulls `swapchain` and returns
+-    // the original swapchain object, if it existed, for use as oldSwapchain if
+-    // needed and for destruction.
++    // Waits for rendering and presentation, then destroys the swapchain
++    // image resources. Returns the old swapchain for reuse or destruction.
+     VkSwapchainKHR PrepareForSwapchainRetirement();
+     // May be called from the destructor of the presenter.
+     void DestroySwapchainAndVulkanSurface();
+@@ -411,10 +408,12 @@ class VulkanPresenter final : public Presenter {
+
+     VkSurfaceKHR vulkan_surface = VK_NULL_HANDLE;
+     uint32_t present_queue_family = UINT32_MAX;
++    uint32_t present_queue_index = 0;
+     VkSwapchainKHR swapchain = VK_NULL_HANDLE;
+     VkExtent2D swapchain_extent = {};
+     bool swapchain_is_fifo = false;
+     std::vector<VkImage> swapchain_images;
++    std::vector<VkSemaphore> swapchain_present_semaphores;
+     std::vector<SwapchainFramebuffer> swapchain_framebuffers;
+   };
+
 diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
 index 20a2cd84..105a8afb 100644
 --- a/src/audio/sdl/sdl_audio_driver.cpp
@@ -342,10 +414,36 @@ index 20a2cd84..105a8afb 100644
      std::unique_lock<std::mutex> guard(driver->frames_mutex_);
      if (driver->frames_queued_.empty()) {
 diff --git a/src/audio/xma_context.cpp b/src/audio/xma_context.cpp
-index 11b83bea..132a16d7 100644
+index 11b83bea..b953768d 100644
 --- a/src/audio/xma_context.cpp
 +++ b/src/audio/xma_context.cpp
-@@ -572,6 +572,10 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
+@@ -310,13 +310,22 @@ const uint8_t* XmaContext::GetNextPacket(XMA_CONTEXT_DATA* data, uint32_t next_p
+ uint32_t XmaContext::GetNextPacketReadOffset(uint8_t* buffer, uint32_t next_packet_index,
+                                              uint32_t current_input_packet_count) {
+   while (next_packet_index < current_input_packet_count) {
+-    uint8_t* next_packet = buffer + (next_packet_index * kBytesPerPacket);
+-    const uint32_t packet_frame_offset = xma::GetPacketFrameOffset(next_packet);
++    const uint8_t* next_packet = buffer + (next_packet_index * kBytesPerPacket);
++    const uint8_t skip_count = xma::GetPacketSkipCount(next_packet);
++    if (skip_count == 0xFF) {
++      // Full packet skip, as in Decode.
++      ++next_packet_index;
++      continue;
++    }
+
++    const uint32_t packet_frame_offset = xma::GetPacketFrameOffset(next_packet);
+     if (packet_frame_offset <= kMaxFrameSizeinBits) {
+       return (next_packet_index * kBitsPerPacket) + packet_frame_offset;
+     }
+-    next_packet_index++;
++
++    // This packet only carries a continuation. Follow the current stream's
++    // packet chain, which may skip the other streams or block padding.
++    next_packet_index += uint32_t(skip_count) + 1;
+   }
+
+   return kBitsPerPacketHeader;
+@@ -572,6 +581,10 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
    if (packet_index == -1) {
      REXAPU_ERROR("XmaContext {}: Invalid packet index. Input read offset: {}", id(),
                   static_cast<uint32_t>(data->input_buffer_read_offset));
@@ -502,7 +600,7 @@ index 4c57a185..60f8eaed 100644
  void HostPathFile::Destroy() {
    delete this;
 diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
-index a7443756..b22cdaba 100644
+index a7443756..80728cdb 100644
 --- a/src/graphics/command_processor.cpp
 +++ b/src/graphics/command_processor.cpp
 @@ -12,7 +12,9 @@
@@ -527,12 +625,80 @@ index a7443756..b22cdaba 100644
  #include <rex/graphics/pipeline/texture/info.h>
  #include <rex/graphics/sampler_info.h>
  #include <rex/graphics/xenos.h>
-@@ -328,6 +332,15 @@ void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_s
+@@ -158,11 +162,19 @@ void CommandProcessor::InitializeShaderStorage(const std::filesystem::path& cach
+                                                uint32_t title_id, bool blocking) {}
+
+ void CommandProcessor::CallInThread(std::function<void()> fn) {
+-  if (pending_fns_.empty() && system::XThread::IsInThread(worker_thread_.get())) {
+-    fn();
+-  } else {
+-    pending_fns_.push(std::move(fn));
++  {
++    std::lock_guard lock(pending_fns_mutex_);
++    if (!pending_fns_.empty() || !system::XThread::IsInThread(worker_thread_.get())) {
++      pending_fns_.push(std::move(fn));
++      return;
++    }
+   }
++  fn();
++}
++
++bool CommandProcessor::HasPendingFunctions() {
++  std::lock_guard lock(pending_fns_mutex_);
++  return !pending_fns_.empty();
+ }
+
+ void CommandProcessor::ClearCaches() {}
+@@ -204,9 +216,16 @@ void CommandProcessor::WorkerThreadMain() {
+   }
+
+   while (worker_running_) {
+-    while (!pending_fns_.empty()) {
+-      auto fn = std::move(pending_fns_.front());
+-      pending_fns_.pop();
++    for (;;) {
++      std::function<void()> fn;
++      {
++        std::lock_guard lock(pending_fns_mutex_);
++        if (pending_fns_.empty()) {
++          break;
++        }
++        fn = std::move(pending_fns_.front());
++        pending_fns_.pop();
++      }
+       fn();
+     }
+
+@@ -229,10 +248,10 @@ void CommandProcessor::WorkerThreadMain() {
+         rex::thread::MaybeYield();
+         loop_count++;
+         write_ptr_index = write_ptr_index_.load();
+-      } while (worker_running_ && pending_fns_.empty() &&
++      } while (worker_running_ && !HasPendingFunctions() &&
+                (write_ptr_index == 0xBAADF00D || read_ptr_index_ == write_ptr_index));
+       ReturnFromWait();
+-      if (!worker_running_ || !pending_fns_.empty()) {
++      if (!worker_running_ || HasPendingFunctions()) {
+         continue;
+       }
+     }
+@@ -312,7 +331,10 @@ bool CommandProcessor::SetupContext() {
+ void CommandProcessor::ShutdownContext() {}
+
+ void CommandProcessor::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
++  // Both indices belong to the old ring. Wait for a write pointer for the
++  // new ring before decoding its contents.
+   read_ptr_index_ = 0;
++  write_ptr_index_.store(0);
+   primary_buffer_ptr_ = ptr;
+   primary_buffer_size_ = uint32_t(1) << (size_log2 + 3);
+ }
+@@ -328,6 +350,15 @@ void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_s
  }
 
  void CommandProcessor::UpdateWritePointer(uint32_t value) {
-+  // PORT DIAGNOSTIC: guest primary-buffer submissions. Remove once game runs.
-+  {
++  // Primary-buffer submissions are frequent even between frames.
++  if (REXCVAR_GET(log_noisy)) {
 +    static uint64_t wp_count = 0;
 +    ++wp_count;
 +    rex::graphics::g_port_wp_count.fetch_add(1, std::memory_order_relaxed);
@@ -543,7 +709,7 @@ index a7443756..b22cdaba 100644
    write_ptr_index_ = value;
    write_ptr_index_event_->Set();
  }
-@@ -913,9 +926,15 @@ bool CommandProcessor::ExecutePacketType3_NOP(memory::RingBuffer* reader, uint32
+@@ -913,9 +944,15 @@ bool CommandProcessor::ExecutePacketType3_NOP(memory::RingBuffer* reader, uint32
  bool CommandProcessor::ExecutePacketType3_INTERRUPT(memory::RingBuffer* reader, uint32_t packet,
                                                      uint32_t count) {
    SCOPE_profile_cpu_f("gpu");
@@ -559,7 +725,7 @@ index a7443756..b22cdaba 100644
    for (int n = 0; n < 6; n++) {
      if (cpu_mask & (1 << n)) {
        if (graphics_system_) {
-@@ -943,6 +962,17 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
+@@ -943,6 +980,17 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
      last_frame_tick = now;
    }
  #endif
@@ -577,7 +743,7 @@ index a7443756..b22cdaba 100644
    rex::perf::Profiler::Flip();
 
    // Xenia-specific VdSwap hook.
-@@ -958,6 +988,22 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
+@@ -958,6 +1006,22 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
    uint32_t frontbuffer_height = reader->ReadAndSwap<uint32_t>();
    reader->AdvanceRead((count - 4) * sizeof(uint32_t));
 
@@ -600,7 +766,7 @@ index a7443756..b22cdaba 100644
    IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
 
    ++counter_;
-@@ -989,13 +1035,33 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -989,13 +1053,33 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
 
    bool is_memory = (wait_info & 0x10) != 0;
 
@@ -636,7 +802,7 @@ index a7443756..b22cdaba 100644
      } else {
        value = ReadRegisterValue(poll_reg_addr);
        if (poll_reg_addr == XE_GPU_REG_COHER_STATUS_HOST) {
-@@ -1003,6 +1069,13 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1003,6 +1087,13 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
          value = ReadRegisterValue(poll_reg_addr);
        }
      }
@@ -651,7 +817,7 @@ index a7443756..b22cdaba 100644
        case 0x0:  // Never.
          matched = false;
 diff --git a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
-index 8f2fcb0b..ffa2966f 100644
+index 8f2fcb0b..f889bab6 100644
 --- a/src/graphics/graphics_system.cpp
 +++ b/src/graphics/graphics_system.cpp
 @@ -14,6 +14,7 @@
@@ -678,7 +844,7 @@ index 8f2fcb0b..ffa2966f 100644
  #include <rex/system/xthread.h>
  #include <rex/ui/graphics_provider.h>
  #include <rex/ui/window.h>
-@@ -39,8 +44,64 @@ REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
+@@ -39,8 +44,50 @@ REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
                      "Store shaders persistently and load them when loading games to avoid "
                      "runtime spikes and freezes when playing the game not for the first time.");
 
@@ -726,24 +892,10 @@ index 8f2fcb0b..ffa2966f 100644
 +  return true;
 +}
 +
-+// The heap driver/device is reachable through the guest global chain [[0x820008BC]].
-+bool PortDiagGetDevice(rex::memory::Memory* memory, uint32_t* dev_out) {
-+  uint32_t indirect = 0;
-+  uint32_t dev = 0;
-+  if (!PortDiagReadGuest32(memory, 0x820008BCu, &indirect) || !indirect) {
-+    return false;
-+  }
-+  if (!PortDiagReadGuest32(memory, indirect, &dev) || !dev) {
-+    return false;
-+  }
-+  *dev_out = dev;
-+  return true;
-+}
-+
  rex::graphics::CommandProcessor::SwapPostEffect ParseSwapPostEffect(
      const std::string& effect_name) {
    std::string lowered = effect_name;
-@@ -166,6 +227,43 @@ X_STATUS GraphicsSystem::SetupGuestGpu(runtime::FunctionDispatcher* function_dis
+@@ -166,6 +213,43 @@ X_STATUS GraphicsSystem::SetupGuestGpu(runtime::FunctionDispatcher* function_dis
              MarkVblank();
              last_frame_time += interval_ticks;
            }
@@ -787,7 +939,7 @@ index 8f2fcb0b..ffa2966f 100644
            rex::thread::Sleep(std::chrono::milliseconds(1));
          }
          return 0;
-@@ -267,7 +365,9 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
+@@ -267,7 +351,9 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
 
    switch (r) {
      case 0x01C5:  // CP_RB_WPTR
@@ -798,7 +950,7 @@ index 8f2fcb0b..ffa2966f 100644
        break;
      case 0x1844:  // AVIVO_D1GRPH_PRIMARY_SURFACE_ADDRESS
        break;
-@@ -280,24 +380,58 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
+@@ -280,24 +366,58 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
    register_file_.values[r] = value;
  }
 
@@ -859,7 +1011,7 @@ index 8f2fcb0b..ffa2966f 100644
 
    auto thread = system::XThread::GetCurrentThread();
    assert_not_null(thread);
-@@ -311,9 +445,203 @@ void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
+@@ -311,9 +431,206 @@ void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
    // REXGPU_INFO("Dispatching GPU interrupt at {:08X} w/ mode {} on cpu {}",
    //          interrupt_callback_, source, cpu);
 
@@ -868,9 +1020,12 @@ index 8f2fcb0b..ffa2966f 100644
 +  // controller writes an event-block pointer into [sec+20] (0xFF6A2014) before
 +  // raising the interrupt; in our runtime that slot is always 0, so the ISR
 +  // runs with a null payload and no driver events are ever dispatched.
-+  uint32_t pd_dev = 0;
++  // Too Human's ISR takes the D3D device as its registered user data.
++  // VdGlobalDevice can be overwritten during scene transitions. Using that
++  // global here could make the port workaround write through a bogus pointer.
++  const uint32_t pd_dev = interrupt_callback_data_;
 +  bool pd_ready = false;
-+  if (PortDiagGetDevice(memory_, &pd_dev)) {
++  if (interrupt_callback_ == 0x82746D20u && pd_dev && !(pd_dev & 3u)) {
 +    // One-shot vtable HLE. The heap device's ctor never runs in our recomp,
 +    // leaving [dev+0] uninitialized; the event switch dereferences [V+1460].
 +    // Candidate V found offline: 0x822C3AAC (+1460 = 0x827577D0, code).
@@ -1404,6 +1559,73 @@ index cce4f651..67a11526 100644
    REXKRNL_IMPORT_TRACE(
        "NtCreateFile", "path={} access={:#x} attrs={:#x} share={:#x} disp={:#x} options={:#x}",
        target_path, (uint32_t)desired_access, (uint32_t)file_attributes, (uint32_t)share_access,
+diff --git a/src/kernel/xboxkrnl/xboxkrnl_memory.cpp b/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
+index 8684edab..47b4baba 100644
+--- a/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_memory.cpp
+@@ -677,23 +677,24 @@ u32 MmIsAddressValid_entry(u32 address) {
+   return heap->QueryRangeAccess(address, address) != rex::memory::PageAccess::kNoAccess;
+ }
+
++constexpr uint32_t kEncryptedMemoryStart = 0x8C000000;
++constexpr uint32_t kEncryptedMemoryEnd = 0x90000000;
++
+ u32 NtAllocateEncryptedMemory_entry(u32 unk, u32 region_size, mapped_u32 base_addr_ptr) {
+-  if (!region_size) {
++  if (!region_size || region_size > 16 * 1024 * 1024 || !base_addr_ptr) {
+     return X_STATUS_INVALID_PARAMETER;
+   }
+
+   const uint32_t region_size_adjusted = rex::round_up(uint32_t(region_size), 64 * 1024);
+-  if (region_size_adjusted > 16 * 1024 * 1024) {
+-    return X_STATUS_INVALID_PARAMETER;
+-  }
+
+   uint32_t out_address = 0;
+-  auto heap = REX_KERNEL_MEMORY()->LookupHeap(0x8C000000);
++  auto heap = REX_KERNEL_MEMORY()->LookupHeap(kEncryptedMemoryStart);
+   if (!heap) {
+     return X_STATUS_UNSUCCESSFUL;
+   }
+   if (!heap->AllocRange(
+-          0x8C000000, 0x8FFFFFFF, region_size_adjusted, 64 * 1024, memory::kMemoryAllocationCommit,
++          kEncryptedMemoryStart, kEncryptedMemoryEnd - 1, region_size_adjusted, 64 * 1024,
++          memory::kMemoryAllocationCommit,
+           memory::kMemoryProtectRead | memory::kMemoryProtectWrite, false, &out_address)) {
+     return X_STATUS_UNSUCCESSFUL;
+   }
+@@ -703,24 +704,16 @@ u32 NtAllocateEncryptedMemory_entry(u32 unk, u32 region_size, mapped_u32 base_ad
+   return X_STATUS_SUCCESS;
+ }
+
+-u32 NtFreeEncryptedMemory_entry(u32 region_type, mapped_u32 base_address_ptr) {
+-  if (!base_address_ptr) {
++u32 NtFreeEncryptedMemory_entry(u32 region_type, u32 base_address) {
++  // The guest passes the allocation's base address returned by
++  // NtAllocateEncryptedMemory.
++  auto* heap = REX_KERNEL_MEMORY()->LookupHeap(kEncryptedMemoryStart);
++  if (!heap || base_address < kEncryptedMemoryStart || base_address >= kEncryptedMemoryEnd ||
++      base_address % heap->page_size()) {
+     return X_STATUS_INVALID_PARAMETER;
+   }
+
+-  auto heap = REX_KERNEL_MEMORY()->LookupHeap(0x80000000);
+-  if (!heap) {
+-    return X_STATUS_INVALID_PARAMETER;
+-  }
+-  const uint32_t encrypt_address = heap->heap_base() + heap->page_size() * (*base_address_ptr);
+-
+-  auto encrypt_heap = REX_KERNEL_MEMORY()->LookupHeap(encrypt_address);
+-  if (!encrypt_heap || encrypt_heap->heap_type() != memory::HeapType::kGuestXex) {
+-    return X_STATUS_INVALID_PARAMETER;
+-  }
+-
+-  REX_KERNEL_MEMORY()->SystemHeapFree(encrypt_address);
+-  return X_STATUS_SUCCESS;
++  return heap->Release(base_address) ? X_STATUS_SUCCESS : X_STATUS_INVALID_PARAMETER;
+ }
+
+ }  // namespace rex::kernel::xboxkrnl
 diff --git a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
 index 57fd1614..ba997b31 100644
 --- a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
@@ -1678,7 +1900,160 @@ index 76cc8776..ed0f26b1 100644
      return false;
    }
 
+diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
+index 8197bb46..fa494016 100644
+--- a/src/ui/vulkan/vulkan_device.cpp
++++ b/src/ui/vulkan/vulkan_device.cpp
+@@ -466,10 +466,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     supported_features.sparseResidencyAliased = VK_FALSE;
+   }
 
+-  // Prefer using one queue for everything whenever possible for simplicity.
+-  // TODO(Triang3l): Research if separate queues for purposes like composition,
+-  // swapchain image presentation, and sparse binding, may be beneficial.
+-
+   if (first_queue_family_graphics_compute_sparse_binding != UINT32_MAX) {
+     device->queue_family_graphics_compute_ = first_queue_family_graphics_compute_sparse_binding;
+     device->queue_family_sparse_binding_ = first_queue_family_graphics_compute_sparse_binding;
+@@ -478,8 +474,14 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
+     device->queue_family_sparse_binding_ = first_queue_family_sparse_binding;
+   }
+
+-  device->queue_families_[device->queue_family_graphics_compute_].queues.resize(std::max(
+-      size_t(1), device->queue_families_[device->queue_family_graphics_compute_].queues.size()));
++  // Keep a blocking window-system present from holding the queue lock used
++  // by guest rendering. Queues in the same family share image ownership.
++  const uint32_t graphics_family = device->queue_family_graphics_compute_;
++  QueueFamily& graphics_queues = device->queue_families_[graphics_family];
++  const bool separate_present_queue = with_gpu_emulation &&
++                                      graphics_queues.may_support_presentation &&
++                                      queue_families[graphics_family].queueCount >= 2;
++  graphics_queues.queues.resize(separate_present_queue ? 2 : 1);
+   if (device->queue_family_sparse_binding_ != UINT32_MAX) {
+     device->queue_families_[device->queue_family_sparse_binding_].queues.resize(std::max(
+         size_t(1), device->queue_families_[device->queue_family_sparse_binding_].queues.size()));
+diff --git a/src/ui/vulkan/vulkan_presenter.cpp b/src/ui/vulkan/vulkan_presenter.cpp
+index 23645eff..e7b27a54 100644
+--- a/src/ui/vulkan/vulkan_presenter.cpp
++++ b/src/ui/vulkan/vulkan_presenter.cpp
+@@ -129,9 +129,6 @@ VulkanPresenter::PaintContext::Submission::~Submission() {
+     dfn.vkDestroyCommandPool(device, draw_command_pool_, nullptr);
+   }
+
+-  if (present_semaphore_ != VK_NULL_HANDLE) {
+-    dfn.vkDestroySemaphore(device, present_semaphore_, nullptr);
+-  }
+   if (acquire_semaphore_ != VK_NULL_HANDLE) {
+     dfn.vkDestroySemaphore(device, acquire_semaphore_, nullptr);
+   }
+@@ -152,13 +149,6 @@ bool VulkanPresenter::PaintContext::Submission::Initialize() {
+         "semaphore");
+     return false;
+   }
+-  if (dfn.vkCreateSemaphore(device, &semaphore_create_info, nullptr, &present_semaphore_) !=
+-      VK_SUCCESS) {
+-    REXLOG_ERROR(
+-        "VulkanPresenter: Failed to create a swapchain image presentation "
+-        "semaphore");
+-    return false;
+-  }
+
+   VkCommandPoolCreateInfo command_pool_create_info;
+   command_pool_create_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
+@@ -190,15 +180,7 @@ bool VulkanPresenter::PaintContext::Submission::Initialize() {
+ }
+
+ VulkanPresenter::~VulkanPresenter() {
+-  // Destroy the swapchain after its images are not used for drawing anymore.
+-  // This is a confusing part in Vulkan, as vkQueuePresentKHR doesn't signal a
+-  // fence clearly indicating when it's safe to destroy a swapchain, so we
+-  // assume that its lifetime is tracked internally in the WSI. This is also
+-  // done before destroying the semaphore awaited by vkQueuePresentKHR, hoping
+-  // that it will prevent the destruction during the semaphore wait in
+-  // vkQueuePresentKHR execution (or between the vkQueueSubmit semaphore signal
+-  // and the vkQueuePresentKHR semaphore wait).
+-  // This will await completion of all paint submissions also.
++  // Wait for drawing and presentation before releasing the swapchain.
+   paint_context_.DestroySwapchainAndVulkanSurface();
+
+   // Await completion of the usage of everything before destroying anything
+@@ -885,6 +867,12 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
+     // Successfully attached (at least for now).
+   }
+
++  const auto& present_queues =
++      vulkan_device_->queue_families()[paint_context_.present_queue_family].queues;
++  paint_context_.present_queue_index = present_queues.size() > 1 ? 1 : 0;
++  REXLOG_INFO("VulkanPresenter: Present queue family {}, index {}",
++              paint_context_.present_queue_family, paint_context_.present_queue_index);
++
+   // From now on, in case of failure,
+   // paint_context_.DestroySwapchainAndVulkanSurface must be called before
+   // returning.
+@@ -988,6 +976,22 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
+     return SurfacePaintConnectResult::kFailure;
+   }
+
++  // Reacquiring an image and waiting on its acquire semaphore orders the
++  // next render against that image's previous presentation wait.
++  const VkSemaphoreCreateInfo present_semaphore_create_info{
++      VK_STRUCTURE_TYPE_SEMAPHORE_CREATE_INFO, nullptr, 0};
++  paint_context_.swapchain_present_semaphores.reserve(paint_context_.swapchain_images.size());
++  for (size_t i = 0; i < paint_context_.swapchain_images.size(); ++i) {
++    VkSemaphore semaphore;
++    if (dfn.vkCreateSemaphore(device, &present_semaphore_create_info, nullptr, &semaphore) !=
++        VK_SUCCESS) {
++      REXLOG_ERROR("VulkanPresenter: Failed to create a swapchain image presentation semaphore");
++      paint_context_.DestroySwapchainAndVulkanSurface();
++      return SurfacePaintConnectResult::kFailure;
++    }
++    paint_context_.swapchain_present_semaphores.push_back(semaphore);
++  }
++
+   // Create the image views and the framebuffers.
+   assert_true(paint_context_.swapchain_framebuffers.empty());
+   paint_context_.swapchain_framebuffers.reserve(paint_context_.swapchain_images.size());
+@@ -1426,11 +1430,18 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
+ }
+
+ VkSwapchainKHR VulkanPresenter::PaintContext::PrepareForSwapchainRetirement() {
++  const VulkanDevice::Functions& dfn = vulkan_device->functions();
++  const VkDevice device = vulkan_device->device();
+   if (swapchain != VK_NULL_HANDLE) {
+     submission_tracker.AwaitAllSubmissionsCompletion();
++    const auto present_queue =
++        vulkan_device->AcquireQueue(present_queue_family, present_queue_index);
++    dfn.vkQueueWaitIdle(present_queue.queue());
+   }
+-  const VulkanDevice::Functions& dfn = vulkan_device->functions();
+-  const VkDevice device = vulkan_device->device();
++  for (VkSemaphore semaphore : swapchain_present_semaphores) {
++    dfn.vkDestroySemaphore(device, semaphore, nullptr);
++  }
++  swapchain_present_semaphores.clear();
+   for (const SwapchainFramebuffer& framebuffer : swapchain_framebuffers) {
+     dfn.vkDestroyFramebuffer(device, framebuffer.framebuffer, nullptr);
+     dfn.vkDestroyImageView(device, framebuffer.image_view, nullptr);
+@@ -2174,7 +2185,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
+     paint_context_.ui_setup_command_buffer_current_index = SIZE_MAX;
+   }
+   command_buffers[command_buffer_count++] = draw_command_buffer;
+-  VkSemaphore present_semaphore = paint_submission.present_semaphore();
++  VkSemaphore present_semaphore =
++      paint_context_.swapchain_present_semaphores[swapchain_image_index];
+   VkSubmitInfo submit_info;
+   submit_info.sType = VK_STRUCTURE_TYPE_SUBMIT_INFO;
+   submit_info.pNext = nullptr;
+@@ -2239,7 +2251,8 @@ Presenter::PaintResult VulkanPresenter::PaintAndPresentImpl(bool execute_ui_draw
+   VkResult present_result;
+   {
+     const VulkanDevice::Queue::Acquisition queue_acquisition =
+-        vulkan_device_->AcquireQueue(paint_context_.present_queue_family, 0);
++        vulkan_device_->AcquireQueue(paint_context_.present_queue_family,
++                                     paint_context_.present_queue_index);
+     present_result = dfn.vkQueuePresentKHR(queue_acquisition.queue(), &present_info);
+   }
+   switch (present_result) {
 diff --git a/include/rex/graphics/port_diag.h b/include/rex/graphics/port_diag.h
 new file mode 100644
 index 00000000..c757231c
