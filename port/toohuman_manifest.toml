@@ -50,6 +50,20 @@ end = 0x82A3D788
 [entrypoint.functions."0x82DA65F0"]
 end = 0x82DA65F8
 
+# Virtual dispatch targets reached on the main menu after the intro.
+# 0x828C30E8 tail-calls vtable slot +0x56C.
+[entrypoint.functions."0x828C30E8"]
+end = 0x828C30F8
+# 0x82D589D0 is a one-instruction no-op virtual method.
+[entrypoint.functions."0x82D589D0"]
+end = 0x82D589D4
+# 0x826A0178 loads +0x11E0, then tail-calls vtable slot +0x4C with r4=0.
+[entrypoint.functions."0x826A0178"]
+end = 0x826A0190
+# 0x823E69B0 adjusts this by +0x4C and tail-calls 0x824E19A0.
+[entrypoint.functions."0x823E69B0"]
+end = 0x823E69B8
+
 # Indirect buffer-copy callback used when serializing character saves.
 [entrypoint.functions."0x827709A0"]
 end = 0x827709B4

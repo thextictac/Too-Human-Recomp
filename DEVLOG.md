@@ -1860,3 +1860,35 @@ and a fresh cold boot per trial.
   guest bytes before adding it. Small virtual methods and thunks can be 8 or
   16 bytes and sit immediately before a known function; an inferred boundary
   can absorb the neighbor. Record the exact `end` in the manifest.
+
+## Session 44 — 2026-12-03 (main-menu virtual dispatch and gameplay entry)
+
+- **Symptom**: after the intro fix, the main menu opened but stopped
+  responding after one stick movement. The log showed two unregistered
+  indirect calls while the menu was live: `0x828C30E8` at 22:59:06 and
+  `0x82D589D0` at 22:59:12. Earlier menu-path runs had also reported
+  `0x826A0178` and `0x823E69B0`. There were no guest faults, but the menu
+  state machine was running against stale return values.
+- **Root cause**: four more virtual dispatch targets reachable from the menu
+  were absent from the manifest. They are small thunks and getters:
+  `0x828C30E8` tail-calls vtable slot `+0x56C`; `0x82D589D0` is a one-
+  instruction `blr`; `0x826A0178` loads `+0x11E0`, then tail-calls slot
+  `+0x4C` with `r4=0`; `0x823E69B0` adjusts `this` by `+0x4C` and tail-calls
+  `0x824E19A0`.
+- **Fix**: registered all four with exact boundaries:
+  `0x828C30E8–0x828C30F8` (16 bytes), `0x82D589D0–0x82D589D4` (4 bytes),
+  `0x826A0178–0x826A0190` (24 bytes), and `0x823E69B0–0x823E69B8` (8 bytes).
+  The 4-byte no-op needed an explicit end so codegen would not decode the
+  following zero padding and would not absorb the next function.
+- **Evidence**: regeneration wrote 9 files in 127 s, kept the partition count
+  at 236, and the rebuild linked. A fresh-profile run (`launch-qlqzk9m7`,
+  `/tmp/kilo/toohuman-userdata-fresh`) reported 0 guest faults and 0
+  `port-discovery` lines. The menu accepted stick navigation, and the game
+  advanced from the intro into the snowy entrance and the mural chamber.
+  Forward movement with `ly=-0x6000` moved the character and the chamber
+  rendered with HUD-era geometry at about 40 guest swaps/s.
+- **Open item**: `Create Character` on the empty-profile Manage Characters
+  screen still does not transition, and a fresh run produced no save files.
+  Gameplay entry above used the intro path rather than a saved character.
+  The save-device/Continue path therefore remains unverified with the current
+  menu stubs.
