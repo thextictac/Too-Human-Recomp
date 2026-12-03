@@ -147,3 +147,20 @@ end = 0x823E15C0
 end = 0x823E4B68
 [entrypoint.functions."0x823E2808"]
 end = 0x823E2810
+
+# Virtual dispatch stubs reached when the Hall of Heroes level starts (each
+# loads a vtable slot and tail-calls through it).
+[entrypoint.functions."0x824F6BB8"]
+end = 0x824F6BC8
+[entrypoint.functions."0x824F6C08"]
+end = 0x824F6C18
+
+# Pure lookup helper (maps type/state ids to a count) called from the Hall of
+# Heroes ghost-soldier story sequence after the level-start stubs ran.
+[entrypoint.functions."0x826E5350"]
+end = 0x826E5398
+
+# Virtual dispatch stub (vtable slot 0x4c) called as a delegate callback by the
+# Hall of Heroes spy/ambush sequence at the bench-hall threshold.
+[entrypoint.functions."0x8256F180"]
+end = 0x8256F190

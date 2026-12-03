@@ -1934,3 +1934,48 @@ and a fresh cold boot per trial.
   left-side passage around the bier, and no spy/ambush script fired. The next
   run will enter the hall through its main door and follow the central axis,
   which is where the walkthrough places the first ambush trigger.
+
+## Session 46 — 2026-12-03 (Hall of Heroes story helpers and spy-sequence thunk)
+
+- **Symptom**: three distinct unregistered indirect calls appeared while
+  playing the Hall of Heroes after the statue-hall thunks were registered.
+  The level-start pair `0x824F6BB8`/`0x824F6C08` fired as the level began;
+  `0x826E5350` fired in run `launch-ys_l_wah` (log line 146783, 16:15:38)
+  while approaching the light-shaft corridor and its ghost soldiers; and
+  `0x8256F180` fired in run `launch-xbd0_v6k` (17:18:30.496) at the
+  bench-hall threshold, immediately before the spy/ambush sequence.
+- **Level-start stubs**: `0x824F6BB8` and `0x824F6C08` are 16-byte virtual
+  dispatch stubs that load a vtable slot and tail-call through it. Registered
+  with `end = start + 0x10`.
+- **Lookup helper**: `0x826E5350` is a 72-byte leaf
+  (`0x826E5350–0x826E5398`) with no prologue. It returns `-1` by default and
+  otherwise maps `r5` to `r5*3`, with `r5==4` returning `0xf` and `r5==5`
+  returning `0xc`; `r4` must be one of `0`, `4`, `0x1e`, or `0x21`. The next
+  function prologue begins at `0x826E5398`. Registered with that exact end.
+- **Delegate thunk**: `0x8256F180` is a 16-byte virtual-call thunk
+  (`lwz r12,0(r3); lwz r11,0x4c(r12); mtctr r11; bctr`) and belongs to a
+  three-thunk family at `0x8256F180/0x190/0x1A0` (slots `0x4c/0x50/0x54`)
+  followed by a 16-byte getter at `0x8256F1B0` and the next real function
+  prologue at `0x8256F1C0`. Registered the called thunk with
+  `end = 0x8256F190`; siblings are left unregistered until they fire.
+  Boundary bytes were dumped with the codegen binary under gdb and decoded
+  with capstone (PPC big-endian).
+- **Fix**: regeneration wrote 6 files (133.0 s, 473 unchanged) for the
+  lookup helper and 5 files (145.3 s, 474 unchanged) for the delegate thunk;
+  the partition file count stayed at 236 and the `toohuman` rebuild linked.
+  Verified the register table entries for all four new addresses.
+- **Evidence**: the 5400 s run `launch-xbd0_v6k` replayed the campaign to the
+  bench-hall threshold with 0 guest faults and 0 `port-discovery` lines after
+  the `0x826E5350` registration. At the threshold the character stopped
+  accepting movement input while the delegate callback fired, matching a
+  scripted sequence waiting on the missing thunk. `0x8256F180` is compiled
+  into the current build; in-game verification of the spy/ambush transition
+  is the next run.
+- **Control findings**: the pause ring contains ADV. COMBAT, EQUIPMENT,
+  CONTROLS, STATS, SKILLS, and QUIT GAME (no MISSIONS tab; an earlier note
+  misread ADV. COMBAT). D-pad up/down moves the selection; analog-stick
+  values up to full deflection do not; `0x100` also opens the pause menu.
+- **Open items**: the first ambush has still not been observed; the bench-hall
+  sequence now has all known entry points registered and needs a replay to
+  confirm it transitions into combat. The save-device/Continue path remains
+  unverified, and a live keyboard/mouse session was left running for the user.
