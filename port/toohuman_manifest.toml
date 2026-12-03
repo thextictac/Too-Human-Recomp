@@ -41,6 +41,15 @@ end = 0x82EF0764
 # Discovery round 3 (UE3 shader backend path)
 [entrypoint.functions."0x82B71E18"]
 
+# Virtual dispatch wrappers reached during the intro before the title screen.
+[entrypoint.functions."0x8256F1A0"]
+end = 0x8256F1B0
+[entrypoint.functions."0x82A3D778"]
+end = 0x82A3D788
+# Virtual method returning true, reached during the same intro sequence.
+[entrypoint.functions."0x82DA65F0"]
+end = 0x82DA65F8
+
 # Indirect buffer-copy callback used when serializing character saves.
 [entrypoint.functions."0x827709A0"]
 end = 0x827709B4

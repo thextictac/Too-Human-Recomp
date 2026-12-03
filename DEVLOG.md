@@ -1819,3 +1819,44 @@ and a fresh cold boot per trial.
   vblank, frame-end memory-page updates, and invalid fetch handling one at
   a time on that runtime left the sampled previews textured. The trigger
   for the earlier color corruption remains unknown.
+
+## Session 43 — 2026-12-03 (opening cinematic virtual-dispatch crash)
+
+- **Symptom**: the 0.10.1 build faulted during the opening cinematic before the
+  title screen. `logs/launch-hw3kn1x7/toohuman.log` first reported
+  `[port-discovery] unregistered function call: 0x8256F1A0` at 21:04:40,
+  then `0x82A3D778` at 21:05:46. From 21:06:30 the same run repeated
+  `Unhandled guest access violation: write of guest 0x82400045` 3,991 times
+  on one thread. The guest was executing a virtual call whose target had no
+  recompiled body; the trap returned with stale `r3`, and the caller used that
+  as a pointer.
+- **Root cause**: three intro-time virtual dispatch targets were absent from
+  the manifest and from the generated dispatch table. Codegen's vtable scan
+  did not seed them, so the runtime could not enter recompiled code at those
+  exact addresses.
+- **Fix**: register the three entry points with exact boundaries in
+  `port/toohuman_manifest.toml`. The first two are four-instruction vtable
+  thunks: `0x8256F1A0` loads slot `+84` (`lwz r12,0(r3); lwz r11,84(r12);
+  mtctr r11; bctr`), and `0x82A3D778` loads slot `+144` with the same shape.
+  Both are 16 bytes, so their ends are `0x8256F1B0` and `0x82A3D788`. The
+  third, reached after the first two were registered, is an 8-byte method at
+  `0x82DA65F0`: `li r3,1; blr`, ending at `0x82DA65F8`.
+- **How the boundary was confirmed**: the guest image maps at host address
+  `0x100000000 + guest_address`. Loading the XEX under gdb and breaking at
+  `rex::codegen::BinaryView::fromModule` allowed reading the raw instructions
+  at `0x182DA65F0`: `38 60 00 01` / `4e 80 00 20`, followed immediately by
+  the known function prologue at `0x82DA65F8` (`7d 88 02 a6`). This avoids
+  guessing an inferred end that could swallow the adjacent function.
+- **Evidence**: regenerating wrote 6 files in 130.6 s and kept the partition
+  count at 236, so no CMake reconfigure was needed. The rebuild linked, and
+  four Xvfb runs (90 s, 180 s, 300 s, and 400 s; logs `launch-mphdl_ln`,
+  `launch-ug1h0t6n`, `launch-p0wcqg88`, and `launch-xsv7a_xk`) each reported
+  0 guest faults and 0 `port-discovery` lines. The 400 s run played the
+  Silicon Knights logo, hooded figure, outdoor red-tree scene, frozen giant
+  in space, Hel close-up, Valkyries bar, and the bar confrontation with the
+  gun to the head. The 300 s run previously ended while still in the bar; the
+  400 s run continued past that point at a steady 50–60 guest swaps/s.
+- **Prevention**: when the trap names a virtual-call target, dump the raw
+  guest bytes before adding it. Small virtual methods and thunks can be 8 or
+  16 bytes and sit immediately before a known function; an inferred boundary
+  can absorb the neighbor. Record the exact `end` in the manifest.
