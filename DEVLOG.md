@@ -1892,3 +1892,45 @@ and a fresh cold boot per trial.
   Gameplay entry above used the intro path rather than a saved character.
   The save-device/Continue path therefore remains unverified with the current
   menu stubs.
+
+## Session 45 — 2026-12-03 (statue-hall virtual thunks)
+
+- **Symptom**: a fresh campaign run that reached the Hall of Heroes reported
+  six unregistered indirect calls while the statue hall rendered:
+  `0x823E6508` and `0x823E59C0` (same instant), then `0x823E15B8`,
+  `0x823E4B60`, `0x00000000`, and `0x823E2808` ten seconds later
+  (`launch-jbyimmci`). There were no guest faults and the renderer kept
+  running, so these are dispatch targets reached from live scene/UI code
+  rather than a corrupted call path.
+- **Root cause**: five virtual thunks in the `0x823E****` cluster were absent
+  from the manifest. Each is an 8-byte method that adjusts `this` and
+  tail-calls a shared implementation:
+  - `0x823E6508`: `addi r3,r3,0x78; b 0x8262BEA8`
+  - `0x823E59C0`: `addi r3,r3,0x74; b 0x825D6EF8`
+  - `0x823E15B8`: `addi r3,r3,0x7C; b 0x82628390`
+  - `0x823E4B60`: `addi r3,r3,-0x14; b 0x825E4198`
+  - `0x823E2808`: `addi r3,r3,0x74; b 0x82627C28`
+  The sixth target, `0x00000000`, is a null slot in the guest vtable, not a
+  recompilable function. The port-discovery trap treats it as a no-op; it did
+  not recur once the five real thunks were registered.
+- **How the boundaries were confirmed**: dumped raw guest bytes with the
+  codegen binary under gdb (break on
+  `rex::codegen::BinaryView::fromModule`, `finish`, then read
+  `0x100000000 + guest_address`), and disassembled with capstone. Each method
+  is exactly two instructions (8 bytes), and the next dword at `end` begins
+  the next thunk, so no inferred boundary could absorb a neighbor.
+- **Fix**: registered all five with explicit `end = start + 8`. Regeneration
+  wrote 14 files in 126.8 s with 465 unchanged and kept the generated file
+  count at 236; the rebuild linked.
+- **Evidence**: the 40-minute run `launch-0a3hna2i` reached the Hall of Heroes,
+  walked the statue floor, opened the pause/CONTROLS screen, and returned to
+  the hall with 0 guest faults and 0 `port-discovery` lines. The session also
+  confirmed the retail control mapping from the in-game CONTROLS screen:
+  X skips cinematics (Battle Cry in combat), A jumps, B dodge-rolls, Y uses
+  the Spider, RB fires a Ruiner, LB recenters the camera, RT/LT fire guns,
+  and the right stick drives melee.
+- **Open item**: the first ambush still has not triggered. The squad reached
+  the guarded gate at the far end of the Hall of Heroes by way of the snowy
+  left-side passage around the bier, and no spy/ambush script fired. The next
+  run will enter the hall through its main door and follow the central axis,
+  which is where the walkthrough places the first ambush trigger.

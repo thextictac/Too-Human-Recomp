@@ -133,3 +133,17 @@ end = 0x828ADA90
 end = 0x828ADAA0
 [entrypoint.functions."0x829CBCC8"]
 end = 0x829CBCD8
+
+# Virtual thunks reached in the statue hall (each adjusts this and tail-calls).
+# A null vtable slot (0x00000000) was also reported in the same batch; it is a
+# zero slot in the guest vtable, not a recompilable function entry.
+[entrypoint.functions."0x823E6508"]
+end = 0x823E6510
+[entrypoint.functions."0x823E59C0"]
+end = 0x823E59C8
+[entrypoint.functions."0x823E15B8"]
+end = 0x823E15C0
+[entrypoint.functions."0x823E4B60"]
+end = 0x823E4B68
+[entrypoint.functions."0x823E2808"]
+end = 0x823E2810
