@@ -351,11 +351,12 @@ def main():
         f"--user_data_root={user_data}",
         "--gpu_plugin=xenos",
         "--protect_zero=false",
-        "--vulkan_async_skip_incomplete_frames=false",
-        # Synchronous pipeline creation froze the render thread for over a
-        # minute at the first ambush (new VS/PS pair in w01). Async creation
-        # keeps the guest presenting ~100 VdSwaps/s through the same area with
-        # no skipped-frame warnings, so it is the default now.
+        # Async pipeline creation keeps the guest presenting through the
+        # ambush shader set, but frames that touched a placeholder pipeline
+        # must be skipped rather than presented: presenting them risks a
+        # driver-side stall (observed as the guest stopping VdSwap while GPU
+        # interrupts keep ticking).
+        "--vulkan_async_skip_incomplete_frames=true",
         "--async_shader_compilation=true",
         "--clear_memory_page_state=false",
         "--gpu_allow_invalid_fetch_constants=true",
