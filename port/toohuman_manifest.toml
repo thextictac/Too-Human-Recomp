@@ -169,6 +169,16 @@ end = 0x8256F190
 # Hall of Heroes session (launch-lsf0hyme, 2026-12-03). Each size is taken from
 # the dumped bytes up to the next entry, including the 16-byte thunk family at
 # 0x824F6B28..0x824F6C38 and the delegate siblings at 0x8256F1A0.
+# Reached during the copper-mech cinematic at the post-ambush arena exit
+# (00:15:31 run). 0x823ED140 is a 16-byte r3 adjustor thunk that tail-branches
+# at +0xC; 0x824F6C38 is the next vtable thunk after the existing
+# 0x824F6C28 entry and loads slot +0x494. Bytes dumped with the codegen
+# binary under gdb, so both boundaries are instruction-exact.
+[entrypoint.functions."0x823ED140"]
+end = 0x823ED150
+[entrypoint.functions."0x824F6C38"]
+end = 0x824F6C48
+
 [entrypoint.functions."0x823E1D88"]
 end = 0x823E1D98
 [entrypoint.functions."0x823E1E10"]
