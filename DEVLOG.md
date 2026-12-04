@@ -2244,3 +2244,25 @@ and a fresh cold boot per trial.
 - **Next**: explore the frozen exterior route (arches to the right of the
   statue lead onto the mountain vista), find the next scripted encounter, and
   verify the save reloads into this hall.
+
+## Session 55 — 2026-12-04 (deep World-Serpent progression, frozen plaza save)
+
+- **Reached**: from the frozen serpent exterior save, the run climbed the
+  serpent gate stairs, crossed the tendril chamber, entered the colossal Odin
+  statue hall, climbed the great stairway between the statue legs, passed the
+  vault ledge, and reached a second **frozen plaza** with the giant serpent
+  statue, ice spikes, and mountain arches. Play time 3:30 at capture.
+- **New manual checkpoint**: SAVE GAME at 05:52:15 (6144 bytes), backed up to
+  `/tmp/kilo/toohuman-userdata-frozen-plaza`. This is the second new
+  post-ambush checkpoint this session and the deepest the port has been
+  played.
+- **Stability**: ~75–118 guest swaps/s at 2×, zero `port-discovery` calls,
+  no render stalls across multiple death/revive cycles, the Odin mini-boss
+  grapple cinematic, and two zone transitions.
+- **Navigation**: the door-seeker (`tools/auto_navigate.py`) successfully
+  steered Baldur from the vault ledge back into the plaza; manual free-look
+  plus WASD remains the fallback for ledges. The Odin hall's side ledge is a
+  dead end; the usable route is the central great stairway.
+- **Remaining**: continue from the frozen plaza up the next stairway
+  (w01_11 HoH boss / later zones), find the next scripted encounter, and
+  verify the plaza save reloads.
