@@ -2308,3 +2308,54 @@ and a fresh cold boot per trial.
   and deterministic input record/replay. All are documented in PORT.md and
   committed; `tools/install_runtime.sh` keeps the isolated SDK install in
   sync with the patched runtime.
+
+## Session 58 — 2026-12-04 (in-game settings: persistent config, FPS cap, rebinding)
+
+- **Settings now live in user data.** `ToohumanApp::OnConfigurePaths` points
+  the cvar config at `<user_data_root>/toohuman.toml`, so keybinds, scale and
+  the new frame cap belong to a profile instead of the build directory.
+- **Launcher no longer defeats the settings overlay.** It used to pass every
+  keybind, sensitivity, resolution and GPU workaround on the command line;
+  command-line values outrank the config file in `cvar`, so every edit made in
+  the F4 overlay was silently discarded on the next launch. Now the launcher
+  *seeds* missing defaults into the TOML and passes only boot-critical flags
+  (`--vulkan_async_skip_incomplete_frames`, `--async_shader_compilation`,
+  paths, GPU plugin). Resolution scale and the full keybind table come from
+  the config: verified `active=2560x1440` at 2x with no `--resolution_scale`
+  on the command line. Boot-critical workarounds deliberately stay on the
+  command line so an old or hand-edited config cannot reintroduce the ambush
+  shader stall.
+- **FPS cap added**: `present_fps_limit` (double, UI/Presenter, hot-reload).
+  Paced in `Presenter::RefreshGuestOutput`, the one choke point every guest
+  swap passes through on either backend or thread, before the refresh so the
+  guest is throttled rather than building a backlog.
+- **The F4 overlay is usable in a running game.** Interactive dialogs
+  (settings, console, achievements, debug) now mark themselves
+  `captures_input_`; `ImGuiDrawer` publishes a process-wide
+  `IsHostUiInputCapturing()` flag, and the mnk driver reacts by releasing the
+  pointer and reporting a neutral pad. Before this the cursor was locked to
+  the window centre and mouse motion rotated the camera, making the overlay
+  impossible to operate. Achievement toasts stay non-capturing.
+- **Fixed a heap-corruption crash while rebinding.** The guest thread copied
+  cvar `std::string`s (`REXCVAR_GET(keybind_*)`) every poll while the overlay's
+  `SetFlagByName` assigned them: an unsynchronized concurrent read/write that
+  produced `malloc` assertion failures (`_int_malloc: size >= nb`). The mnk
+  driver now reads a bind snapshot refreshed through the registry's own lock
+  (`GetFlagByName`), once at startup and once after the overlay closes.
+- **Fixed lost overlay clicks.** Direct writes to `io.MouseDown` lost a press
+  and release that both arrived between two UI frames (the release looked like
+  the only event). Buttons now use `io.AddMouseButtonEvent`, with the physical
+  state tracked separately in `button_down_state_` so queued events are not
+  misread, and mouse moves queue `io.AddMousePosEvent` for ordering.
+- **Save to config no longer bakes in the launch setup.**
+  `SerializeToTOML` persists only values whose source is runtime or config, so
+  `log_file`, `game_data_root`, `user_data_root`, `protect_zero` and
+  `gpu_plugin` (all command-line) are no longer written into the user's file
+  and replayed on a later launch from a different directory.
+- **Virtual-screen audio**: the game plays through the host output device
+  while rendering to Xvfb, so `tools/launch.py --mute` forces `audio_mute` for
+  scripted runs without changing normal play.
+- **Verified live**: A button rebound to F in the overlay, saved, and still F
+  after a full restart; settings tree navigation, field editing and Save all
+  respond to real clicks; 0 crashes across repeated rebinds; ~100 swaps/s at
+  2x; 0 `port-discovery` lines.

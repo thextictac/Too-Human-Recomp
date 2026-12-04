@@ -12,6 +12,7 @@ import signal
 import subprocess
 import tempfile
 import time
+import tomllib
 
 
 SWAP_REPORT = re.compile(rb"VdSwap rate: (\d+) swaps")
@@ -66,9 +67,83 @@ KEYBINDS = {
     "start": "Return",
 }
 
+# Flags that describe the region's recommended setup and are safe to seed into
+# the user config on first run. They are deliberately NOT passed on the command
+# line: command-line values outrank the config file, so passing them would
+# silently discard anything the user changes in the F4 settings overlay. Only
+# values the game needs to boot correctly stay on the command line above.
+SEEDED_FLAGS = {
+    "clear_memory_page_state": "false",
+    "gpu_allow_invalid_fetch_constants": "true",
+    "mnk_mode": "true",
+    "mnk_mouse": "true",
+    "mnk_sensitivity": "3",
+    "resolution_scale": "2",
+    "present_fps_limit": "0",
+    **{f"keybind_{name}": keys for name, keys in KEYBINDS.items()},
+}
+
 
 def say(message):
     print(f"[launcher] {message}", flush=True)
+
+
+def toml_value(raw):
+    # Booleans and numbers stay unquoted so the runtime parses them with their
+    # real TOML type - a quoted "3" fails the int setter and the setting is
+    # silently dropped. Everything else is a string; keybind values are strings
+    # even when they look numeric.
+    if raw in ("true", "false"):
+        return raw
+    try:
+        int(raw, 10)
+    except ValueError:
+        try:
+            float(raw)
+        except ValueError:
+            pass
+        else:
+            return raw
+    else:
+        return raw
+    escaped = raw.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
+def seed_user_config(path, defaults):
+    """Add missing settings to the user's cvar config, keeping edited values.
+
+    The game's settings overlay saves to this file (it is the app config path
+    the port points at user data), so the user's edits must win on every later
+    launch. Only keys absent from the file are appended. The file is parsed as
+    TOML to detect them rather than by string matching, so a key the user set
+    to its default value still counts as set.
+
+    Returns the number of keys added.
+    """
+    path.parent.mkdir(parents=True, exist_ok=True)
+    existing = {}
+    if path.is_file():
+        try:
+            existing = tomllib.loads(path.read_text())
+        except tomllib.TOMLDecodeError as error:
+            say(f"Ignoring unreadable {path.name}: {error}")
+            return 0
+    missing = {key: value for key, value in defaults.items()
+               if key not in existing}
+    if not missing:
+        return 0
+    lines = []
+    if not path.is_file():
+        lines.append("# Too Human settings. Edited live via the F4 settings overlay.\n")
+        lines.append("# Deleting a line restores the built-in default.\n")
+    elif path.stat().st_size:
+        lines.append("\n")
+    lines.extend(f"{key} = {toml_value(value)}\n" for key, value in missing.items())
+    with path.open("a", encoding="utf-8") as config:
+        config.writelines(lines)
+    say(f"Seeded {len(missing)} setting(s) in {path}")
+    return len(missing)
 
 
 def path_setting(name, default):
@@ -303,6 +378,11 @@ def main():
     logo_audio.add_argument("--original-logo-audio", dest="host_logo_audio", action="store_false",
                             help="use the guest's Microsoft logo audio (default)")
     parser.set_defaults(host_logo_audio=False)
+    # Automation usually runs on a virtual display, where the audio still goes
+    # to the host's real output device. Muting is opt-in so normal play keeps
+    # sound; passing --mute forces audio_mute for scripted runs.
+    parser.add_argument("--mute", action=argparse.BooleanOptionalAction, default=None,
+                        help="force audio muting on or off regardless of the config")
     parser.add_argument("duration", nargs="?", type=int, default=0,
                         help="seconds to play after boot, or 0 to run until closed")
     parser.add_argument("game_args", nargs=argparse.REMAINDER,
@@ -357,18 +437,26 @@ def main():
         # driver-side stall (observed as the guest stopping VdSwap while GPU
         # interrupts keep ticking).
         "--vulkan_async_skip_incomplete_frames=true",
+        # Boot-critical workaround for the first-ambush pipeline stall. Kept on
+        # the command line (not the config) so an older config that predates
+        # the fix, or one the user edited, cannot reintroduce the freeze.
         "--async_shader_compilation=true",
-        "--clear_memory_page_state=false",
-        "--gpu_allow_invalid_fetch_constants=true",
-        "--mnk_mode=true",
-        "--mnk_mouse=true",
-        "--mnk_sensitivity=3",
+        # Everything else - keybinds, sensitivity, look key, resolution scale,
+        # the frame rate cap, and the guest-side workarounds - comes from the
+        # user config seeded below, not the command line. Command-line values
+        # outrank the config file, so passing them here would silently discard
+        # every change made in the F4 settings overlay and at the next launch.
         "--log_flush_interval=1",
-        *(f"--keybind_{name}={keys}" for name, keys in KEYBINDS.items()),
         *(arg for arg in args.game_args if arg != "--"),
     ]
     log_root = build / "logs"
     log_root.mkdir(exist_ok=True)
+    seed_user_config(user_data / "toohuman.toml", SEEDED_FLAGS)
+    if args.mute is not None:
+        # A forced value is still a command-line override; it is meant for
+        # test and automation runs, where muting must not depend on a config
+        # the user may have edited.
+        command.append(f"--audio_mute={'true' if args.mute else 'false'}")
     with (log_root / ".launch.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)

@@ -60,13 +60,19 @@ def bright_target(img: Image.Image) -> tuple[float, float, int] | None:
     the detector groups bright pixels into blobs and prefers the widest one
     near the horizon rather than the single brightest pixel.
     """
-    small = img.resize((160, 90), BILINEAR)
-    a = np.asarray(small, dtype=np.float32)
+    small = img.convert("RGB").resize((160, 90), BILINEAR)
+    rgb = np.asarray(small, dtype=np.float32)
+    a = rgb.max(axis=2)
+    # Reject saturated color (red tendrils, lava, UI); keep white/blue light.
+    sat = (rgb.max(axis=2) - rgb.min(axis=2)) / np.maximum(rgb.max(axis=2), 1.0)
+    white = sat < 0.30
     # Distant scene only: skip the sky strip and the HUD-heavy bottom third.
     roi = a[8:56, :]
+    white_roi = white[8:56, :]
     mask = np.ones_like(roi)
     mask[:, :36] = 0.0          # HUD disc
     mask[46:, 55:125] = 0.0     # character and near-camera floor
+    mask = mask.astype(bool) & white_roi
     vals = roi[mask > 0]
     if vals.size == 0:
         return None

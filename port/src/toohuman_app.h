@@ -16,6 +16,16 @@ class ToohumanApp : public rex::ReXApp {
         PPCImageConfig));
   }
 
+  // Place the cvar config (including keybinds, resolution scale and the FPS
+  // cap edited through the F4 settings overlay) next to the saves in user data
+  // rather than in the build directory, so the same install can run several
+  // profiles with different settings and a rebuilt or moved build keeps them.
+  void OnConfigurePaths(rex::PathConfig& paths) override {
+    if (!paths.user_data_root.empty()) {
+      paths.config_path = paths.user_data_root / "toohuman.toml";
+    }
+  }
+
   // Override virtual hooks for customization:
   // void OnPostInitLogging() override {}
   // void OnPreSetup(rex::RuntimeConfig& config) override {}

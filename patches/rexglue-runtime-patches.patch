@@ -7,7 +7,7 @@ index f8949cae..f5367bb9 100644
  #include <queue>
  #include <stack>
 +#include <vector>
-
+ 
  #include <rex/audio/audio_driver.h>
  #include <rex/thread.h>
 @@ -49,6 +50,15 @@ class SDLAudioDriver : public AudioDriver {
@@ -24,16 +24,16 @@ index f8949cae..f5367bb9 100644
 +  size_t logo_offset_ = 0;
 +  bool logo_playing_ = false;
  };
-
+ 
  }  // namespace rex::audio::sdl
 diff --git a/include/rex/filesystem/devices/host_path_file.h b/include/rex/filesystem/devices/host_path_file.h
 index 789315c9..113be571 100644
 --- a/include/rex/filesystem/devices/host_path_file.h
 +++ b/include/rex/filesystem/devices/host_path_file.h
 @@ -21,6 +21,9 @@ namespace rex::filesystem {
-
+ 
  class HostPathEntry;
-
+ 
 +// True while an open file belongs to Too Human's Microsoft startup movie.
 +bool IsTooHumanMicrosoftLogoOpen();
 +
@@ -41,12 +41,12 @@ index 789315c9..113be571 100644
   public:
    HostPathFile(uint32_t file_access, HostPathEntry* entry,
 @@ -36,6 +39,7 @@ class HostPathFile : public File {
-
+ 
   private:
    std::unique_ptr<rex::filesystem::FileHandle> file_handle_;
 +  bool too_human_logo_ = false;
  };
-
+ 
  }  // namespace rex::filesystem
 diff --git a/include/rex/graphics/command_processor.h b/include/rex/graphics/command_processor.h
 index da8e4324..8d446694 100644
@@ -54,20 +54,37 @@ index da8e4324..8d446694 100644
 +++ b/include/rex/graphics/command_processor.h
 @@ -139,6 +139,7 @@ class CommandProcessor {
    };
-
+ 
    void WorkerThreadMain();
 +  bool HasPendingFunctions();
    virtual bool SetupContext() = 0;
    virtual void ShutdownContext() = 0;
-
+ 
 @@ -238,6 +239,7 @@ class CommandProcessor {
    std::atomic<bool> worker_running_;
    system::object_ref<system::XHostThread> worker_thread_;
-
+ 
 +  std::mutex pending_fns_mutex_;
    std::queue<std::function<void()>> pending_fns_;
-
+ 
    // MicroEngine binary from PM4_ME_INIT
+diff --git a/include/rex/graphics/port_diag.h b/include/rex/graphics/port_diag.h
+new file mode 100644
+index 00000000..c757231c
+--- /dev/null
++++ b/include/rex/graphics/port_diag.h
+@@ -0,0 +1,11 @@
++#pragma once
++
++#include <atomic>
++
++namespace rex::graphics {
++
++// Number of ring write-pointer updates observed by the port diagnostics.
++// Used to detect whether the title's render pump is actually running.
++extern std::atomic<uint64_t> g_port_wp_count;
++
++}  // namespace rex::graphics
 diff --git a/include/rex/graphics/shared_memory.h b/include/rex/graphics/shared_memory.h
 index 4d85a2b5..93fd49fd 100644
 --- a/include/rex/graphics/shared_memory.h
@@ -75,7 +92,7 @@ index 4d85a2b5..93fd49fd 100644
 @@ -95,6 +95,9 @@ class SharedMemory {
    // regions in those pages.
    void RangeWrittenByGpu(uint32_t start, uint32_t length);
-
+ 
 +  // PORT DIAGNOSTIC: read-only guest-memory accessor for texture telemetry.
 +  memory::Memory& debug_memory() const { return memory_; }
 +
@@ -87,18 +104,18 @@ index 4ce4f9b9..582e146d 100644
 --- a/include/rex/hook.h
 +++ b/include/rex/hook.h
 @@ -11,7 +11,9 @@
-
+ 
  #pragma once
-
+ 
 +#include <atomic>
  #include <cstring>
 +#include <string_view>
  #include <tuple>
  #include <type_traits>
-
+ 
 @@ -69,8 +71,51 @@
    }
-
+ 
  // Export: hook + register in global registry for kernel ordinal lookup.
 -#define REX_EXPORT(name, function) \
 -  REX_HOOK(name, function)         \
@@ -148,8 +165,149 @@ index 4ce4f9b9..582e146d 100644
 +    name##_impl(ctx, base);                                                                  \
 +  }                                                                                          \
    static rex::ppc::detail::PPCFuncRegistrar _ppc_reg_##name(#name, &name);
-
+ 
  #define REX_EXPORT_STUB(name) \
+diff --git a/include/rex/input/mnk/mnk_input_driver.h b/include/rex/input/mnk/mnk_input_driver.h
+index 2d36faa0..491ce58a 100644
+--- a/include/rex/input/mnk/mnk_input_driver.h
++++ b/include/rex/input/mnk/mnk_input_driver.h
+@@ -71,6 +71,13 @@ class MnkInputDriver final : public InputDriver,
+   /// after any key or mouse button moves.
+   void RefreshBoundKeystrokesLocked();
+ 
++  // Refreshes the cached bind strings from the cvar values. The cvars are
++  // settable at runtime from the settings overlay while the guest thread reads
++  // them, and a concurrent std::string assignment is a data race that corrupts
++  // the heap, so the guest thread never reads the cvars directly. Called from
++  // the UI thread, and from the first GetDeviceState if that never happened.
++  void RefreshBindSnapshotFromUIThread();
++
+   // Called from the guest thread. The rest of the capture path stays on the UI
+   // thread, since every Window call in it reaches SDL.
+   void QueueMouseCaptureUpdate(bool should_capture);
+@@ -86,6 +93,17 @@ class MnkInputDriver final : public InputDriver,
+   std::mutex state_mutex_;
+   bool key_down_[256] = {};
+ 
++  // Lock-free-enough snapshot of everything the guest thread reads from the
++  // cvars. Written under state_mutex_ by the UI thread, and only read under
++  // the same mutex, so the strings can be compared without touching cvars.
++  struct BindSnapshot {
++    std::string keys[24];
++    std::string look_key;
++    bool valid = false;
++  };
++  BindSnapshot bind_snapshot_;
++  std::atomic<bool> bind_snapshot_dirty_{true};
++
+   // Mouse delta tracking. Fractional because relative motion arrives in
+   // fractions of a pixel, and truncating each event drops slow movement.
+   // Filled on the UI thread, drained on the guest thread, hence the lock.
+diff --git a/include/rex/ui/flags.h b/include/rex/ui/flags.h
+index 53723830..63e75f93 100644
+--- a/include/rex/ui/flags.h
++++ b/include/rex/ui/flags.h
+@@ -26,6 +26,7 @@ REXCVAR_DECLARE(std::string, present_fsr_quality_mode);
+ REXCVAR_DECLARE(bool, present_dither);
+ REXCVAR_DECLARE(bool, present_allow_overscan_cutoff);
+ REXCVAR_DECLARE(bool, host_present_from_non_ui_thread);
++REXCVAR_DECLARE(double, present_fps_limit);
+ REXCVAR_DECLARE(int32_t, window_width);
+ REXCVAR_DECLARE(int32_t, window_height);
+ REXCVAR_DECLARE(bool, fullscreen);
+diff --git a/include/rex/ui/imgui_dialog.h b/include/rex/ui/imgui_dialog.h
+index a7ab6b30..0cc5f7b4 100644
+--- a/include/rex/ui/imgui_dialog.h
++++ b/include/rex/ui/imgui_dialog.h
+@@ -37,6 +37,12 @@ class ImGuiDialog {
+   // A fence to signal when the dialog is closed.
+   void Then(rex::thread::Fence* fence);
+ 
++  // Whether the dialog needs the keyboard and mouse exclusively while it is
++  // open. Interactive overlays (settings, console) set this so gameplay input
++  // is suspended; passive ones (achievement toasts) leave it false so the game
++  // stays controllable.
++  bool captures_input() const { return captures_input_; }
++
+   void Draw();
+ 
+  protected:
+@@ -45,6 +51,8 @@ class ImGuiDialog {
+   ImGuiDrawer* imgui_drawer() const { return imgui_drawer_; }
+   ImGuiIO& GetIO();
+ 
++  bool captures_input_ = false;
++
+   // Closes the dialog and returns to any waiters.
+   void Close();
+ 
+diff --git a/include/rex/ui/imgui_drawer.h b/include/rex/ui/imgui_drawer.h
+index a570fa00..4f794291 100644
+--- a/include/rex/ui/imgui_drawer.h
++++ b/include/rex/ui/imgui_drawer.h
+@@ -31,6 +31,15 @@ namespace ui {
+ class ImGuiDialog;
+ class Window;
+ 
++// Whether an interactive host overlay (settings, console, achievements, debug)
++// is open and owns the keyboard and mouse. Gameplay input drivers must stop
++// capturing the mouse and feeding look deltas to the guest while this is true,
++// otherwise the overlay is unusable - the cursor is locked to the window center
++// and every mouse motion rotates the camera. Passive notifications (achievement
++// toasts) do not set it. Maintained by ImGuiDrawer as dialogs are added and
++// removed.
++bool IsHostUiInputCapturing();
++
+ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+  public:
+   using FontSetupCallback = std::function<void(ImFontAtlas*)>;
+@@ -52,6 +61,11 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+   // UI thread can skip the round trip entirely.
+   bool HasDialogs() const { return !dialogs_.empty(); }
+ 
++  // Whether at least one dialog wants the keyboard and mouse for itself rather
++  // than passing them through to the guest - the interactive settings,
++  // console and achievements overlays, as opposed to passive notifications.
++  bool HasInputCapturingDialog() const;
++
+   // SetPresenter may be called from the destructor.
+   void SetPresenter(Presenter* new_presenter);
+   void SetImmediateDrawer(ImmediateDrawer* new_immediate_drawer);
+@@ -135,6 +149,12 @@ class ImGuiDrawer : public WindowInputListener, public UIDrawer {
+ 
+   // Last value handed to the window, so detaching can clear it without a frame.
+   bool text_input_active_ = false;
++
++  // Physical state of the mouse buttons, tracked here because ImGui consumes
++  // queued button events only while building a frame. Without it, a press and
++  // release that both land between two frames would be misread as a release
++  // with no press, and the click would be lost.
++  bool button_down_state_[2] = {false, false};
+ };
+ 
+ }  // namespace ui
+diff --git a/include/rex/ui/presenter.h b/include/rex/ui/presenter.h
+index afb4a30b..adb1d35a 100644
+--- a/include/rex/ui/presenter.h
++++ b/include/rex/ui/presenter.h
+@@ -13,6 +13,7 @@
+ #include <algorithm>
+ #include <array>
+ #include <atomic>
++#include <chrono>
+ #include <climits>
+ #include <cmath>
+ #include <condition_variable>
+@@ -955,6 +956,9 @@ class Presenter {
+   // accessible only by the guest output refreshing - it's the image that the
+   // refresher may write to.
+   uint32_t guest_output_mailbox_writable_ = 1;
++  // Time of the last frame paced by present_fps_limit, for the presentation
++  // rate cap. Touched only inside RefreshGuestOutput.
++  std::chrono::steady_clock::time_point present_fps_limit_last_frame_;
+   // The guest output images may be consumed by two operations - painting, and
+   // capturing to a CPU-side buffer. These two usually never happen in parallel
+   // in reality though, as they're usually not even needed both at once in the
 diff --git a/include/rex/ui/vulkan/functions/device_1_0.inc b/include/rex/ui/vulkan/functions/device_1_0.inc
 index aa55a4a2..896d341e 100644
 --- a/include/rex/ui/vulkan/functions/device_1_0.inc
@@ -168,14 +326,14 @@ index 56ee43bf..3cf6b058 100644
 +++ b/include/rex/ui/vulkan/presenter.h
 @@ -281,7 +281,6 @@ class VulkanPresenter final : public Presenter {
        ~Submission();
-
+ 
        VkSemaphore acquire_semaphore() const { return acquire_semaphore_; }
 -      VkSemaphore present_semaphore() const { return present_semaphore_; }
        VkCommandPool draw_command_pool() const { return draw_command_pool_; }
        VkCommandBuffer draw_command_buffer() const { return draw_command_buffer_; }
-
+ 
 @@ -292,7 +291,6 @@ class VulkanPresenter final : public Presenter {
-
+ 
        const VulkanDevice* vulkan_device_;
        VkSemaphore acquire_semaphore_ = VK_NULL_HANDLE;
 -      VkSemaphore present_semaphore_ = VK_NULL_HANDLE;
@@ -185,7 +343,7 @@ index 56ee43bf..3cf6b058 100644
 @@ -355,9 +353,8 @@ class VulkanPresenter final : public Presenter {
          VkFormat& image_format_out, VkExtent2D& image_extent_out, bool& is_fifo_out,
          bool& ui_surface_unusable_out);
-
+ 
 -    // Destroys the swapchain and its derivatives, nulls `swapchain` and returns
 -    // the original swapchain object, if it existed, for use as oldSwapchain if
 -    // needed and for destruction.
@@ -195,7 +353,7 @@ index 56ee43bf..3cf6b058 100644
      // May be called from the destructor of the presenter.
      void DestroySwapchainAndVulkanSurface();
 @@ -411,10 +408,12 @@ class VulkanPresenter final : public Presenter {
-
+ 
      VkSurfaceKHR vulkan_surface = VK_NULL_HANDLE;
      uint32_t present_queue_family = UINT32_MAX;
 +    uint32_t present_queue_index = 0;
@@ -206,13 +364,13 @@ index 56ee43bf..3cf6b058 100644
 +    std::vector<VkSemaphore> swapchain_present_semaphores;
      std::vector<SwapchainFramebuffer> swapchain_framebuffers;
    };
-
+ 
 diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
 index 20a2cd84..105a8afb 100644
 --- a/src/audio/sdl/sdl_audio_driver.cpp
 +++ b/src/audio/sdl/sdl_audio_driver.cpp
 @@ -11,7 +11,12 @@
-
+ 
  #include <algorithm>
  #include <array>
 +#include <cmath>
@@ -221,7 +379,7 @@ index 20a2cd84..105a8afb 100644
  #include <cstring>
 +#include <fstream>
 +#include <thread>
-
+ 
  #include <rex/assert.h>
  #include <rex/audio/conversion.h>
 @@ -20,6 +25,7 @@
@@ -234,7 +392,7 @@ index 20a2cd84..105a8afb 100644
  #include <SDL3/SDL.h>
 @@ -37,6 +43,10 @@ SDLAudioDriver::~SDLAudioDriver() {
  }
-
+ 
  bool SDLAudioDriver::Initialize() {
 +  if (!LoadLogoAudio()) {
 +    return false;
@@ -242,9 +400,9 @@ index 20a2cd84..105a8afb 100644
 +
    // Set audio category for proper OS audio handling
    SDL_SetHint(SDL_HINT_AUDIO_CATEGORY, "playback");
-
+ 
 @@ -51,12 +61,18 @@ bool SDLAudioDriver::Initialize() {
-
+ 
    SDL_AudioSpec desired_spec = {};
    SDL_AudioSpec obtained_spec = {};
 +  constexpr auto default_device = SDL_AUDIO_DEVICE_DEFAULT_PLAYBACK;
@@ -269,7 +427,7 @@ index 20a2cd84..105a8afb 100644
 @@ -73,26 +89,6 @@ bool SDLAudioDriver::Initialize() {
      obtained_spec = desired_spec;
    }
-
+ 
 -  // A 1-channel device gets the stereo fold too, then SDL collapses to mono.
 -  // Handing it a 6ch stream instead would use SDL's own downmix.
 -  if (obtained_spec.channels <= 2) {
@@ -296,7 +454,7 @@ index 20a2cd84..105a8afb 100644
 @@ -109,6 +105,62 @@ bool SDLAudioDriver::Initialize() {
    return true;
  }
-
+ 
 +bool SDLAudioDriver::LoadLogoAudio() {
 +  const char* path = std::getenv("TOOHUMAN_LOGO_PCM");
 +  if (!path) {
@@ -359,7 +517,7 @@ index 20a2cd84..105a8afb 100644
 @@ -122,7 +174,36 @@ void SDLAudioDriver::SubmitFrame(uint32_t frame_ptr) {
      }
    }
-
+ 
 -  std::memcpy(output_frame, input_frame, frame_samples_ * sizeof(float));
 +  if (std::getenv("TOOHUMAN_AUDIO_DIAG")) {
 +    if (++diagnostic_frame_number_ <= 40 || diagnostic_frame_number_ % 500 == 0) {
@@ -391,7 +549,7 @@ index 20a2cd84..105a8afb 100644
 +    logo_playing_ = false;
 +    std::memcpy(output_frame, input_frame, frame_samples_ * sizeof(float));
 +  }
-
+ 
    static uint32_t sdl_submit_count = 0;
    if (sdl_submit_count < 10) {
 @@ -178,7 +259,18 @@ void SDLAudioDriver::SDLCallback(void* userdata, SDL_AudioStream* stream, int ad
@@ -430,7 +588,7 @@ index 11b83bea..b953768d 100644
 +      ++next_packet_index;
 +      continue;
 +    }
-
+ 
 +    const uint32_t packet_frame_offset = xma::GetPacketFrameOffset(next_packet);
      if (packet_frame_offset <= kMaxFrameSizeinBits) {
        return (next_packet_index * kBitsPerPacket) + packet_frame_offset;
@@ -441,7 +599,7 @@ index 11b83bea..b953768d 100644
 +    // packet chain, which may skip the other streams or block padding.
 +    next_packet_index += uint32_t(skip_count) + 1;
    }
-
+ 
    return kBitsPerPacketHeader;
 @@ -572,6 +581,10 @@ void XmaContext::Decode(XMA_CONTEXT_DATA* data) {
    if (packet_index == -1) {
@@ -453,7 +611,39 @@ index 11b83bea..b953768d 100644
 +    data->error_status = 4;
      return;
    }
-
+ 
+diff --git a/src/core/cvar.cpp b/src/core/cvar.cpp
+index 228728de..30d625c7 100644
+--- a/src/core/cvar.cpp
++++ b/src/core/cvar.cpp
+@@ -539,12 +539,21 @@ std::string SerializeToTOML() {
+   std::lock_guard lock(GetRegistryMutex());
+   std::string result;
+   for (const auto& entry : GetRegistryStorage()) {
+-    if (entry.getter() != entry.default_value) {
+-      if (entry.type == FlagType::String) {
+-        result += entry.name + " = \"" + entry.getter() + "\"\n";
+-      } else {
+-        result += entry.name + " = " + entry.getter() + "\n";
+-      }
++    if (entry.getter() == entry.default_value) {
++      continue;
++    }
++    // Only persist what the user actually chose. A value that came from the
++    // command line, the environment, or the built-in default is the launch
++    // setup, not a preference: saving the command line would bake in paths and
++    // log files from one launch and replay them on the next, and the next
++    // launch's own command line would then be ignored by precedence.
++    if (entry.source != Source::kRuntime && entry.source != Source::kConfig) {
++      continue;
++    }
++    if (entry.type == FlagType::String) {
++      result += entry.name + " = \"" + entry.getter() + "\"\n";
++    } else {
++      result += entry.name + " = " + entry.getter() + "\n";
+     }
+   }
+   return result;
 diff --git a/src/core/memory_posix.cpp b/src/core/memory_posix.cpp
 index b52bf39c..ad531b06 100644
 --- a/src/core/memory_posix.cpp
@@ -461,7 +651,7 @@ index b52bf39c..ad531b06 100644
 @@ -60,6 +60,7 @@
  namespace rex {
  namespace memory {
-
+ 
 +#if !REX_PLATFORM_ANDROID && !REX_PLATFORM_LINUX
  // Convert a filesystem path to a valid shm_open name (must start with /, no other slashes).
  // macOS enforces a 31-character total limit, so long names are folded from the full path rather
@@ -471,7 +661,7 @@ index b52bf39c..ad531b06 100644
    return name;
  }
 +#endif
-
+ 
  #if REX_PLATFORM_ANDROID
  // May be null if no dynamically loaded functions are required.
 @@ -454,6 +456,18 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
@@ -494,7 +684,7 @@ index b52bf39c..ad531b06 100644
    int oflag;
    switch (access) {
 @@ -489,7 +503,7 @@ FileMappingHandle CreateFileMappingHandle(const std::filesystem::path& path, siz
-
+ 
  void CloseFileMappingHandle(FileMappingHandle handle, const std::filesystem::path& path) {
    close(static_cast<int>(handle));
 -#if !REX_PLATFORM_ANDROID
@@ -511,16 +701,16 @@ index b4b885a3..a81e2500 100644
 +
  #include <rex/net/socket.h>
  #include <rex/platform.h>
-
+ 
  static_assert(REX_PLATFORM_LINUX || REX_PLATFORM_MAC, "This file is POSIX-only");
-
+ 
 +#include <fcntl.h>
  #include <sys/ioctl.h>
  #include <unistd.h>
-
+ 
 @@ -13,7 +16,32 @@ int socket_close(SocketHandle handle) {
  }
-
+ 
  int socket_ioctl(SocketHandle handle, uint32_t cmd, uint8_t* arg) {
 -  return ioctl(static_cast<int>(handle), cmd, arg);
 +  int fd = static_cast<int>(handle);
@@ -550,7 +740,7 @@ index b4b885a3..a81e2500 100644
 +  }
 +  return ioctl(fd, cmd, arg);
  }
-
+ 
  }  // namespace rex::net
 diff --git a/src/filesystem/devices/host_path_file.cpp b/src/filesystem/devices/host_path_file.cpp
 index 4c57a185..60f8eaed 100644
@@ -559,7 +749,7 @@ index 4c57a185..60f8eaed 100644
 @@ -9,16 +9,40 @@
   * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
   */
-
+ 
 +#include <atomic>
 +#include <cstdlib>
 +
@@ -567,9 +757,9 @@ index 4c57a185..60f8eaed 100644
  #include <rex/filesystem/devices/host_path_file.h>
 +#include <rex/logging.h>
 +#include <rex/string/utf8.h>
-
+ 
  namespace rex::filesystem {
-
+ 
 +namespace {
 +std::atomic_uint32_t open_too_human_logo_files{0};
 +}
@@ -589,14 +779,14 @@ index 4c57a185..60f8eaed 100644
 +    REXFS_INFO("Too Human: Microsoft startup logo opened");
 +  }
 +}
-
+ 
 -HostPathFile::~HostPathFile() = default;
 +HostPathFile::~HostPathFile() {
 +  if (too_human_logo_ && open_too_human_logo_files.fetch_sub(1, std::memory_order_relaxed) == 1) {
 +    REXFS_INFO("Too Human: Microsoft startup logo closed");
 +  }
 +}
-
+ 
  void HostPathFile::Destroy() {
    delete this;
 diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
@@ -611,7 +801,7 @@ index a7443756..80728cdb 100644
  #include <cstring>
 +#include <fstream>
  #include <string_view>
-
+ 
  #include <fmt/format.h>
 @@ -21,9 +23,11 @@
  #include <rex/dbg.h>
@@ -627,7 +817,7 @@ index a7443756..80728cdb 100644
  #include <rex/graphics/xenos.h>
 @@ -158,11 +162,19 @@ void CommandProcessor::InitializeShaderStorage(const std::filesystem::path& cach
                                                 uint32_t title_id, bool blocking) {}
-
+ 
  void CommandProcessor::CallInThread(std::function<void()> fn) {
 -  if (pending_fns_.empty() && system::XThread::IsInThread(worker_thread_.get())) {
 -    fn();
@@ -647,11 +837,11 @@ index a7443756..80728cdb 100644
 +  std::lock_guard lock(pending_fns_mutex_);
 +  return !pending_fns_.empty();
  }
-
+ 
  void CommandProcessor::ClearCaches() {}
 @@ -204,9 +216,16 @@ void CommandProcessor::WorkerThreadMain() {
    }
-
+ 
    while (worker_running_) {
 -    while (!pending_fns_.empty()) {
 -      auto fn = std::move(pending_fns_.front());
@@ -668,7 +858,7 @@ index a7443756..80728cdb 100644
 +      }
        fn();
      }
-
+ 
 @@ -229,10 +248,10 @@ void CommandProcessor::WorkerThreadMain() {
          rex::thread::MaybeYield();
          loop_count++;
@@ -684,7 +874,7 @@ index a7443756..80728cdb 100644
      }
 @@ -312,7 +331,10 @@ bool CommandProcessor::SetupContext() {
  void CommandProcessor::ShutdownContext() {}
-
+ 
  void CommandProcessor::InitializeRingBuffer(uint32_t ptr, uint32_t size_log2) {
 +  // Both indices belong to the old ring. Wait for a write pointer for the
 +  // new ring before decoding its contents.
@@ -695,7 +885,7 @@ index a7443756..80728cdb 100644
  }
 @@ -328,6 +350,15 @@ void CommandProcessor::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_s
  }
-
+ 
  void CommandProcessor::UpdateWritePointer(uint32_t value) {
 +  // Primary-buffer submissions are frequent even between frames.
 +  if (REXCVAR_GET(log_noisy)) {
@@ -716,7 +906,7 @@ index a7443756..80728cdb 100644
 +  // PORT DIAGNOSTIC
 +  { static uint64_t cpi = 0; ++cpi;
 +    if (cpi <= 10) REXGPU_INFO("[port-diag] CP_INTERRUPT packet #{} seen", cpi); }
-
+ 
    // generate interrupt from the command stream
    uint32_t cpu_mask = reader->ReadAndSwap<uint32_t>();
 +  // PORT DIAGNOSTIC
@@ -741,12 +931,12 @@ index a7443756..80728cdb 100644
 +  }
 +
    rex::perf::Profiler::Flip();
-
+ 
    // Xenia-specific VdSwap hook.
 @@ -958,6 +1006,22 @@ bool CommandProcessor::ExecutePacketType3_XE_SWAP(memory::RingBuffer* reader, ui
    uint32_t frontbuffer_height = reader->ReadAndSwap<uint32_t>();
    reader->AdvanceRead((count - 4) * sizeof(uint32_t));
-
+ 
 +  // PORT DIAGNOSTIC: per-second VdSwap rate — proves the guest main loop is
 +  // submitting frames. Remove once rendering is confirmed.
 +  {
@@ -764,12 +954,12 @@ index a7443756..80728cdb 100644
 +  }
 +
    IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
-
+ 
    ++counter_;
 @@ -989,13 +1053,33 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
-
+ 
    bool is_memory = (wait_info & 0x10) != 0;
-
+ 
 +  // PORT DIAGNOSTIC: all submitted buffers poll COHER_STATUS_HOST (0xA31) for
 +  // bit31 clear. Confirms MakeCoherent completes and the CP is not wedged.
 +  {
@@ -829,7 +1019,7 @@ index 8f2fcb0b..f889bab6 100644
  #include <memory>
  #include <mutex>
 @@ -21,11 +22,15 @@
-
+ 
  #include <rex/cvar.h>
  #include <rex/graphics/command_processor.h>
 +#include <rex/graphics/port_diag.h>
@@ -847,13 +1037,13 @@ index 8f2fcb0b..f889bab6 100644
 @@ -39,8 +44,50 @@ REXCVAR_DEFINE_BOOL(store_shaders, true, "GPU",
                      "Store shaders persistently and load them when loading games to avoid "
                      "runtime spikes and freezes when playing the game not for the first time.");
-
+ 
 +namespace rex::graphics {
 +std::atomic<uint64_t> g_port_wp_count{0};
 +}  // namespace rex::graphics
 +
  namespace {
-
+ 
 +// Env gates for isolating runtime injections during boot debugging.
 +bool PortDiagDisabled(const char* name) {
 +  const char* value = std::getenv(name);
@@ -940,7 +1130,7 @@ index 8f2fcb0b..f889bab6 100644
          }
          return 0;
 @@ -267,7 +351,9 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
-
+ 
    switch (r) {
      case 0x01C5:  // CP_RB_WPTR
 -      command_processor_->UpdateWritePointer(value);
@@ -953,7 +1143,7 @@ index 8f2fcb0b..f889bab6 100644
 @@ -280,24 +366,58 @@ void GraphicsSystem::WriteRegister(uint32_t addr, uint32_t value) {
    register_file_.values[r] = value;
  }
-
+ 
 +// The guest reinitializes the primary ring several times during startup.
 +// Mutating the CP's read pointer / buffer base directly from the guest thread
 +// races with WorkerThreadMain, which can then decode the new buffer with the
@@ -964,14 +1154,14 @@ index 8f2fcb0b..f889bab6 100644
 +  command_processor_->CallInThread(
 +      [this, ptr, size_log2]() { command_processor_->InitializeRingBuffer(ptr, size_log2); });
  }
-
+ 
  void GraphicsSystem::EnableReadPointerWriteBack(uint32_t ptr, uint32_t block_size_log2) {
 -  command_processor_->EnableReadPointerWriteBack(ptr, block_size_log2);
 +  command_processor_->CallInThread([this, ptr, block_size_log2]() {
 +    command_processor_->EnableReadPointerWriteBack(ptr, block_size_log2);
 +  });
  }
-
+ 
  void GraphicsSystem::SetInterruptCallback(uint32_t callback, uint32_t user_data) {
    interrupt_callback_ = callback;
    interrupt_callback_data_ = user_data;
@@ -994,7 +1184,7 @@ index 8f2fcb0b..f889bab6 100644
 +    }
 +  }
  }
-
+ 
  void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
    if (!interrupt_callback_) {
      return;
@@ -1008,13 +1198,13 @@ index 8f2fcb0b..f889bab6 100644
 +                  source, interrupt_callback_);
 +    }
 +  }
-
+ 
    auto thread = system::XThread::GetCurrentThread();
    assert_not_null(thread);
 @@ -311,9 +431,206 @@ void GraphicsSystem::DispatchInterruptCallback(uint32_t source, uint32_t cpu) {
    // REXGPU_INFO("Dispatching GPU interrupt at {:08X} w/ mode {} on cpu {}",
    //          interrupt_callback_, source, cpu);
-
+ 
 +  // PORT DIAGNOSTIC (sessions 19-23): emulate the hardware-provided interrupt
 +  // payload and drive the driver's event switch. On hardware the interrupt
 +  // controller writes an event-block pointer into [sec+20] (0xFF6A2014) before
@@ -1217,7 +1407,7 @@ index 8f2fcb0b..f889bab6 100644
 +                                           rex::countof(pd_args));
 +  }
  }
-
+ 
  void GraphicsSystem::MarkVblank() {
 diff --git a/src/graphics/vulkan/command_processor.cpp b/src/graphics/vulkan/command_processor.cpp
 index 001f36b9..4e551a7d 100644
@@ -1258,11 +1448,11 @@ index ecbd940d..08e80064 100644
 +#include <cstdlib>
  #include <cstring>
  #include <utility>
-
+ 
 @@ -676,6 +677,28 @@ VulkanTextureCache::SamplerParameters VulkanTextureCache::GetSamplerParameters(
    const auto& regs = register_file();
    xenos::xe_gpu_texture_fetch_t fetch = regs.GetTextureFetch(binding.fetch_constant);
-
+ 
 +  if (std::getenv("TOOHUMAN_TEX_LOG")) {
 +    static uint32_t pd_tex_n = 0;
 +    static uint32_t pd_tex_logged = 0;
@@ -1286,13 +1476,21 @@ index ecbd940d..08e80064 100644
 +  }
 +
    SamplerParameters parameters;
-
+ 
    xenos::ClampMode fetch_clamp_x, fetch_clamp_y, fetch_clamp_z;
 diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
-index 3d2c3781..e1efcecf 100644
+index 3d2c3781..991785e3 100644
 --- a/src/input/mnk/mnk_input_driver.cpp
 +++ b/src/input/mnk/mnk_input_driver.cpp
-@@ -29,6 +29,16 @@ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
+@@ -13,6 +13,7 @@
+ #include <rex/cvar.h>
+ #include <rex/input/input.h>
+ #include <rex/logging.h>
++#include <rex/ui/imgui_drawer.h>
+ #include <rex/ui/keybinds.h>
+ #include <rex/ui/virtual_key.h>
+ #include <rex/ui/window.h>
+@@ -29,6 +30,16 @@ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
                      "from the keybind_rstick_* keys only");
  REXCVAR_DEFINE_DOUBLE(mnk_sensitivity, 1.0, "Input", "Mouse sensitivity for right stick")
      .range(0.01, 10.0);
@@ -1306,42 +1504,265 @@ index 3d2c3781..e1efcecf 100644
 +                     "Partial LT value reported while free-looking so the title enters look "
 +                     "mode without crossing its secondary-fire threshold")
 +    .range(0, 255);
-
+ 
  REXCVAR_DEFINE_STRING(keybind_a, "Semicolon,Space", "Input/Keybinds/Controller", "A button");
  REXCVAR_DEFINE_STRING(keybind_b, "Quote,Backspace", "Input/Keybinds/Controller", "B button");
-@@ -485,6 +495,13 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
-   uint8_t lt = IsBindPressed(key_down_, REXCVAR_GET(keybind_left_trigger)) ? 0xFF : 0;
-   uint8_t rt = IsBindPressed(key_down_, REXCVAR_GET(keybind_right_trigger)) ? 0xFF : 0;
-
+@@ -307,8 +318,20 @@ bool IsMouseLookActive() {
+   return mouse_look_active.load(std::memory_order_relaxed);
+ }
+ 
++// Mouse look requires both the title wanting it and no host overlay owning the
++// cursor. The overlay owns the mouse so the settings UI can be clicked, and the
++// pointer must not be locked to the window for that.
++static bool IsMouseLookEffective() {
++  return IsMouseLookActive() && !rex::ui::IsHostUiInputCapturing();
++}
++
+ MnkInputDriver::MnkInputDriver(rex::ui::Window* window, size_t window_z_order)
+-    : InputDriver(window, window_z_order) {}
++    : InputDriver(window, window_z_order) {
++  // Populate the bind snapshot before the guest can start polling, so the
++  // first GetDeviceState doesn't have to do it while the settings overlay may
++  // be midway through rewriting a keybind.
++  RefreshBindSnapshotFromUIThread();
++}
+ 
+ MnkInputDriver::~MnkInputDriver() {
+   // Detach handled by OnClosing; if window outlives the driver, clean up here.
+@@ -437,7 +460,7 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+ 
+   // Mouse look is opt in. Without this gate, keyboard input alone would hide
+   // and lock the cursor, breaking the ImGui overlays.
+-  QueueMouseCaptureUpdate(IsEnabled() && REXCVAR_GET(mnk_mouse) && IsMouseLookActive() &&
++  QueueMouseCaptureUpdate(IsEnabled() && REXCVAR_GET(mnk_mouse) && IsMouseLookEffective() &&
+                           has_focus_ && is_active());
+ 
+   if (!is_active() || !has_focus_) {
+@@ -448,66 +471,109 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+     return X_ERROR_SUCCESS;
+   }
+ 
++  // A host overlay owns the keyboard and mouse, so report a neutral pad instead
++  // of letting typing in the settings UI drive the game, and forget every held
++  // key so releasing one in the overlay doesn't look like a press when the
++  // overlay closes.
++  if (rex::ui::IsHostUiInputCapturing()) {
++    {
++      std::lock_guard lock(state_mutex_);
++      std::memset(key_down_, 0, sizeof(key_down_));
++      RefreshBoundKeystrokesLocked();
++      mouse_dx_ = 0.0f;
++      mouse_dy_ = 0.0f;
++      bound_pressed_ = 0;
++    }
++    if (out_state) {
++      std::memset(out_state, 0, sizeof(*out_state));
++      out_state->packet_number = packet_number_;
++    }
++    return X_ERROR_SUCCESS;
++  }
++
++  // Bring the snapshot up to date if the settings overlay changed anything.
++  // The refresh itself must happen outside the guest's read, or the guest would
++  // be the one copying cvar strings concurrently with the setter.
++  if (rex::ui::IsHostUiInputCapturing()) {
++    // Edits happen while the overlay is open, and the overlay hides the game,
++    // so the bindings only have to be re-read when it closes. Marking the
++    // snapshot dirty here makes the first poll afterwards do that, once,
++    // instead of re-reading every bind on every poll.
++    bind_snapshot_dirty_.store(true, std::memory_order_relaxed);
++  } else if (bind_snapshot_dirty_.load(std::memory_order_relaxed)) {
++    RefreshBindSnapshotFromUIThread();
++  }
++
+   std::lock_guard lock(state_mutex_);
++  const auto& binds = bind_snapshot_.keys;
+ 
+   uint16_t buttons = 0;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_a)))
++  if (IsBindPressed(key_down_, binds[0]))
+     buttons |= X_INPUT_GAMEPAD_A;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_b)))
++  if (IsBindPressed(key_down_, binds[1]))
+     buttons |= X_INPUT_GAMEPAD_B;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_x)))
++  if (IsBindPressed(key_down_, binds[2]))
+     buttons |= X_INPUT_GAMEPAD_X;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_y)))
++  if (IsBindPressed(key_down_, binds[3]))
+     buttons |= X_INPUT_GAMEPAD_Y;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_left_shoulder)))
++  if (IsBindPressed(key_down_, binds[4]))
+     buttons |= X_INPUT_GAMEPAD_LEFT_SHOULDER;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_right_shoulder)))
++  if (IsBindPressed(key_down_, binds[5]))
+     buttons |= X_INPUT_GAMEPAD_RIGHT_SHOULDER;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_press)))
++  if (IsBindPressed(key_down_, binds[8]))
+     buttons |= X_INPUT_GAMEPAD_LEFT_THUMB;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_press)))
++  if (IsBindPressed(key_down_, binds[9]))
+     buttons |= X_INPUT_GAMEPAD_RIGHT_THUMB;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_back)))
++  if (IsBindPressed(key_down_, binds[10]))
+     buttons |= X_INPUT_GAMEPAD_BACK;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_start)))
++  if (IsBindPressed(key_down_, binds[11]))
+     buttons |= X_INPUT_GAMEPAD_START;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_guide)))
+-    buttons |= X_INPUT_GAMEPAD_GUIDE;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_up)))
++  if (IsBindPressed(key_down_, binds[12]))
+     buttons |= X_INPUT_GAMEPAD_DPAD_UP;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_down)))
++  if (IsBindPressed(key_down_, binds[13]))
+     buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_left)))
++  if (IsBindPressed(key_down_, binds[14]))
+     buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_right)))
++  if (IsBindPressed(key_down_, binds[15]))
+     buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
+ 
+-  uint8_t lt = IsBindPressed(key_down_, REXCVAR_GET(keybind_left_trigger)) ? 0xFF : 0;
+-  uint8_t rt = IsBindPressed(key_down_, REXCVAR_GET(keybind_right_trigger)) ? 0xFF : 0;
++  uint8_t lt = IsBindPressed(key_down_, binds[6]) ? 0xFF : 0;
++  uint8_t rt = IsBindPressed(key_down_, binds[7]) ? 0xFF : 0;
++
 +  // A dedicated look key (default RMB) reports a partial LT rather than a full
 +  // press: enough for Too Human's LT free-look mode, below secondary fire.
-+  const bool look_held = IsBindPressed(key_down_, REXCVAR_GET(mnk_look_key));
++  const bool look_held = IsBindPressed(key_down_, bind_snapshot_.look_key);
 +  if (look_held && REXCVAR_GET(mnk_look_on_left_trigger)) {
 +    lt = std::max<uint8_t>(lt, static_cast<uint8_t>(REXCVAR_GET(mnk_look_trigger_level)));
 +  }
-+
+ 
    int32_t lx = 0;
    int32_t ly = 0;
-   if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_left)))
-@@ -507,7 +524,11 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
-   if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_down)))
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_left)))
++  if (IsBindPressed(key_down_, binds[18]))
+     lx -= INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_right)))
++  if (IsBindPressed(key_down_, binds[19]))
+     lx += INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_up)))
++  if (IsBindPressed(key_down_, binds[16]))
+     ly += INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_down)))
++  if (IsBindPressed(key_down_, binds[17]))
+     ly -= INT16_MAX;
+ 
+   int32_t rx = 0;
+   int32_t ry = 0;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_left)))
++  if (IsBindPressed(key_down_, binds[22]))
+     rx -= INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_right)))
++  if (IsBindPressed(key_down_, binds[23]))
+     rx += INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_up)))
++  if (IsBindPressed(key_down_, binds[20]))
+     ry += INT16_MAX;
+-  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_down)))
++  if (IsBindPressed(key_down_, binds[21]))
      ry -= INT16_MAX;
-
+ 
 -  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
 +  // Too Human free-look is hold LT + right stick; a tap of LT re-centers.
 +  // Keep mouse motion out of the right stick unless the look key is held, so
 +  // ordinary mouse movement doesn't swing the melee stick.
-+  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive() &&
++  if (REXCVAR_GET(mnk_mouse) && IsMouseLookEffective() &&
 +      (!REXCVAR_GET(mnk_look_on_left_trigger) || look_held)) {
      double sensitivity = REXCVAR_GET(mnk_sensitivity);
      constexpr double kBaseScale = 200.0;
      rx += static_cast<int32_t>(double(mouse_dx_) * sensitivity * kBaseScale);
+@@ -605,10 +671,13 @@ void MnkInputDriver::EnqueueRawKeystroke(const rex::ui::KeyEvent& e, bool down)
+ }
+ 
+ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
+-  const auto binds = PadBinds();
++  // Snapshot only: the cvar strings may be being replaced by the settings
++  // overlay on another thread.
++  const auto& binds = bind_snapshot_.keys;
++  static constexpr size_t kBindCount = 24;
+   uint32_t pressed = 0;
+-  for (size_t i = 0; i < binds.size(); i++) {
+-    if (IsBindPressed(key_down_, binds[i].keys)) {
++  for (size_t i = 0; i < kBindCount; i++) {
++    if (IsBindPressed(key_down_, binds[i])) {
+       pressed |= uint32_t(1) << i;
+     }
+   }
+@@ -620,14 +689,62 @@ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
+   if (!changed) {
+     return;
+   }
+-  for (size_t i = 0; i < binds.size(); i++) {
++  static constexpr VirtualKey kPadKeys[kBindCount] = {
++      VirtualKey::kXInputPadA,       VirtualKey::kXInputPadB,
++      VirtualKey::kXInputPadX,       VirtualKey::kXInputPadY,
++      VirtualKey::kXInputPadLShoulder, VirtualKey::kXInputPadRShoulder,
++      VirtualKey::kXInputPadLTrigger, VirtualKey::kXInputPadRTrigger,
++      VirtualKey::kXInputPadLThumbPress, VirtualKey::kXInputPadRThumbPress,
++      VirtualKey::kXInputPadBack,    VirtualKey::kXInputPadStart,
++      VirtualKey::kXInputPadDpadUp,  VirtualKey::kXInputPadDpadDown,
++      VirtualKey::kXInputPadDpadLeft, VirtualKey::kXInputPadDpadRight,
++      VirtualKey::kXInputPadLThumbUp, VirtualKey::kXInputPadLThumbDown,
++      VirtualKey::kXInputPadLThumbLeft, VirtualKey::kXInputPadLThumbRight,
++      VirtualKey::kXInputPadRThumbUp, VirtualKey::kXInputPadRThumbDown,
++      VirtualKey::kXInputPadRThumbLeft, VirtualKey::kXInputPadRThumbRight,
++  };
++  for (size_t i = 0; i < kBindCount; i++) {
+     const uint32_t bit = uint32_t(1) << i;
+     if (changed & bit) {
+-      EnqueueKeystroke(static_cast<uint16_t>(binds[i].pad_key), (pressed & bit) != 0);
++      EnqueueKeystroke(static_cast<uint16_t>(kPadKeys[i]), (pressed & bit) != 0);
+     }
+   }
+ }
+ 
++void MnkInputDriver::RefreshBindSnapshotFromUIThread() {
++  std::lock_guard lock(state_mutex_);
++  // Through the registry, not REXCVAR_GET: the registry read is serialized
++  // against SetFlagByName, so this can also run from the guest thread without
++  // racing a string assignment made by the settings overlay.
++  bind_snapshot_.keys[0] = rex::cvar::GetFlagByName("keybind_a");
++  bind_snapshot_.keys[1] = rex::cvar::GetFlagByName("keybind_b");
++  bind_snapshot_.keys[2] = rex::cvar::GetFlagByName("keybind_x");
++  bind_snapshot_.keys[3] = rex::cvar::GetFlagByName("keybind_y");
++  bind_snapshot_.keys[4] = rex::cvar::GetFlagByName("keybind_left_shoulder");
++  bind_snapshot_.keys[5] = rex::cvar::GetFlagByName("keybind_right_shoulder");
++  bind_snapshot_.keys[6] = rex::cvar::GetFlagByName("keybind_left_trigger");
++  bind_snapshot_.keys[7] = rex::cvar::GetFlagByName("keybind_right_trigger");
++  bind_snapshot_.keys[8] = rex::cvar::GetFlagByName("keybind_lstick_press");
++  bind_snapshot_.keys[9] = rex::cvar::GetFlagByName("keybind_rstick_press");
++  bind_snapshot_.keys[10] = rex::cvar::GetFlagByName("keybind_back");
++  bind_snapshot_.keys[11] = rex::cvar::GetFlagByName("keybind_start");
++  bind_snapshot_.keys[12] = rex::cvar::GetFlagByName("keybind_dpad_up");
++  bind_snapshot_.keys[13] = rex::cvar::GetFlagByName("keybind_dpad_down");
++  bind_snapshot_.keys[14] = rex::cvar::GetFlagByName("keybind_dpad_left");
++  bind_snapshot_.keys[15] = rex::cvar::GetFlagByName("keybind_dpad_right");
++  bind_snapshot_.keys[16] = rex::cvar::GetFlagByName("keybind_lstick_up");
++  bind_snapshot_.keys[17] = rex::cvar::GetFlagByName("keybind_lstick_down");
++  bind_snapshot_.keys[18] = rex::cvar::GetFlagByName("keybind_lstick_left");
++  bind_snapshot_.keys[19] = rex::cvar::GetFlagByName("keybind_lstick_right");
++  bind_snapshot_.keys[20] = rex::cvar::GetFlagByName("keybind_rstick_up");
++  bind_snapshot_.keys[21] = rex::cvar::GetFlagByName("keybind_rstick_down");
++  bind_snapshot_.keys[22] = rex::cvar::GetFlagByName("keybind_rstick_left");
++  bind_snapshot_.keys[23] = rex::cvar::GetFlagByName("keybind_rstick_right");
++  bind_snapshot_.look_key = rex::cvar::GetFlagByName("mnk_look_key");
++  bind_snapshot_.valid = true;
++  bind_snapshot_dirty_.store(false, std::memory_order_relaxed);
++}
++
+ void MnkInputDriver::QueueMouseCaptureUpdate(bool should_capture) {
+   mouse_capture_requested_.store(should_capture, std::memory_order_relaxed);
+   bool already_queued = false;
 diff --git a/src/kernel/xam/xam_content_device.cpp b/src/kernel/xam/xam_content_device.cpp
 index f153b69e..0407d027 100644
 --- a/src/kernel/xam/xam_content_device.cpp
 +++ b/src/kernel/xam/xam_content_device.cpp
 @@ -78,6 +78,8 @@ u32 XamContentGetDeviceName_entry(u32 device_id, mapped_wstring name_buffer, u32
-
+ 
  u32 XamContentGetDeviceState_entry(u32 device_id, mapped_void overlapped_ptr) {
    auto device_info = GetDummyDeviceInfo(device_id);
 +  REXKRNL_INFO("[save-diag] GetDeviceState id={} ovl={} known={}", device_id,
@@ -1350,7 +1771,7 @@ index f153b69e..0407d027 100644
      if (overlapped_ptr) {
        REX_KERNEL_STATE()->CompleteOverlappedImmediateEx(
 @@ -110,6 +112,7 @@ static_assert_size(X_CONTENT_DEVICE_DATA, 0x50);
-
+ 
  u32 XamContentGetDeviceData_entry(u32 device_id, ppc_ptr_t<X_CONTENT_DEVICE_DATA> device_data) {
    auto device_info = GetDummyDeviceInfo(device_id);
 +  REXKRNL_INFO("[save-diag] GetDeviceData id={} known={}", device_id, device_info != nullptr);
@@ -1358,13 +1779,13 @@ index f153b69e..0407d027 100644
      return X_ERROR_DEVICE_NOT_CONNECTED;
    }
 @@ -125,6 +128,8 @@ u32 XamContentGetDeviceData_entry(u32 device_id, ppc_ptr_t<X_CONTENT_DEVICE_DATA
-
+ 
  u32 XamContentCreateDeviceEnumerator_entry(u32 content_type, u32 content_flags, u32 max_count,
                                             mapped_u32 buffer_size_ptr, mapped_u32 handle_out) {
 +  REXKRNL_INFO("[save-diag] CreateDeviceEnumerator type={:08X} flags={:08X} max={}",
 +               content_type, content_flags, max_count);
    assert_not_null(handle_out);
-
+ 
    if (buffer_size_ptr) {
 diff --git a/src/kernel/xam/xam_input.cpp b/src/kernel/xam/xam_input.cpp
 index 80c3634f..740d93fd 100644
@@ -1373,7 +1794,7 @@ index 80c3634f..740d93fd 100644
 @@ -9,6 +9,11 @@
   * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
   */
-
+ 
 +#include <atomic>
 +#include <cstdlib>
 +#include <cstring>
@@ -1383,7 +1804,7 @@ index 80c3634f..740d93fd 100644
  #include <rex/input/input_system.h>
  #include <rex/kernel/xam/private.h>
 @@ -93,6 +98,126 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
-
+ 
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputgetstate(v=vs.85).aspx
  u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> input_state) {
 +  // PORT DIAGNOSTIC: signal the host launcher once the title is actually
@@ -1511,7 +1932,7 @@ index 80c3634f..740d93fd 100644
    if (++call_count <= 5) {
 @@ -112,7 +237,30 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
    }
-
+ 
    auto* is = input_system();
 -  return is->GetState(actual_user_index, input_state);
 +  const auto result = is->GetState(actual_user_index, input_state);
@@ -1539,12 +1960,12 @@ index 80c3634f..740d93fd 100644
 +  }
 +  return result;
  }
-
+ 
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputsetstate(v=vs.85).aspx
 @@ -164,6 +312,73 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
      return X_ERROR_BAD_ARGUMENTS;
    }
-
+ 
 +  // PORT DIAGNOSTIC: mirror the file-driven virtual controller into the
 +  // keystroke stream too — XAM menus consume VK events, not just GetState.
 +  // Off by default: any VK keystroke injection stalls boot or causes faults.
@@ -1622,15 +2043,15 @@ index 6e9ac8ae..e68221ee 100644
 @@ -12,6 +12,7 @@
  // Disable warnings about unused parameters for kernel functions
  #pragma GCC diagnostic ignored "-Wunused-parameter"
-
+ 
 +#include <cerrno>
  #include <cstring>
-
+ 
  #if REX_PLATFORM_MAC
 @@ -855,7 +856,11 @@ u32 NetDll_recv_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u32 bu
      return -1;
    }
-
+ 
 -  return socket->Recv(buf_ptr, buf_len, flags);
 +  int ret = socket->Recv(buf_ptr, buf_len, flags);
 +  if (ret == -1) {
@@ -1638,7 +2059,7 @@ index 6e9ac8ae..e68221ee 100644
 +  }
 +  return ret;
  }
-
+ 
  u32 NetDll_recvfrom_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u32 buf_len,
 @@ -891,7 +896,8 @@ u32 NetDll_recvfrom_entry(u32 caller, u32 socket_handle, mapped_void buf_ptr, u3
      uint32_t error_code = WSAGetLastError();
@@ -1649,7 +2070,7 @@ index 6e9ac8ae..e68221ee 100644
 +    XThread::SetLastError((errno == EAGAIN || errno == EWOULDBLOCK) ? 10035u : 0u);
  #endif
    }
-
+ 
 diff --git a/src/kernel/xam/xam_notify.cpp b/src/kernel/xam/xam_notify.cpp
 index 9abcef64..07cc5359 100644
 --- a/src/kernel/xam/xam_notify.cpp
@@ -1657,20 +2078,20 @@ index 9abcef64..07cc5359 100644
 @@ -36,9 +36,9 @@ uint32_t xeXamNotifyCreateListener(uint64_t mask, uint32_t is_system, uint32_t m
    // Handle ref is incremented, so return that.
    uint32_t handle = listener->handle();
-
+ 
 -  REXKRNL_DEBUG(
 -      "XamNotifyCreateListener(mask={:#018x}, is_system={}, max_version={}) -> handle={:08X}", mask,
 -      is_system, max_version, handle);
 +  REXKRNL_INFO(
 +      "[port-diag] XamNotifyCreateListener(mask={:#018x}, is_system={}, max_version={}) -> handle={:08X}",
 +      mask, is_system, max_version, handle);
-
+ 
    return handle;
  }
 @@ -88,6 +88,13 @@ u32 XNotifyGetNext_entry(u32 handle, u32 match_id, mapped_u32 id_ptr, mapped_u32
      *param_ptr = dequeued ? param : 0;
    }
-
+ 
 +  {
 +    static uint32_t pd_notify_count = 0;
 +    if (dequeued || ++pd_notify_count <= 30 || pd_notify_count % 20 == 0) {
@@ -1714,10 +2135,10 @@ index 8778066e..9da41f3e 100644
 @@ -12,6 +12,7 @@
  // Disable warnings about unused parameters for kernel functions
  #pragma GCC diagnostic ignored "-Wunused-parameter"
-
+ 
 +#include <atomic>
  #include <cstring>
-
+ 
  #include <rex/cvar.h>
 @@ -73,6 +74,10 @@ u32 XamUserGetSigninState_entry(u32 user_index) {
        signin_state = user_profile->signin_state();
@@ -1729,7 +2150,7 @@ index 8778066e..9da41f3e 100644
 +  }
    return signin_state;
  }
-
+ 
 @@ -100,6 +105,11 @@ i32 XamUserGetSigninInfo_entry(u32 user_index, u32 flags, ppc_ptr_t<X_USER_SIGNI
    info->xuid = user_profile->xuid();
    info->signin_state = user_profile->signin_state();
@@ -1741,7 +2162,7 @@ index 8778066e..9da41f3e 100644
 +  }
    return X_E_SUCCESS;
  }
-
+ 
 diff --git a/src/kernel/xboxkrnl/xboxkrnl_io.cpp b/src/kernel/xboxkrnl/xboxkrnl_io.cpp
 index cce4f651..67a11526 100644
 --- a/src/kernel/xboxkrnl/xboxkrnl_io.cpp
@@ -1749,7 +2170,7 @@ index cce4f651..67a11526 100644
 @@ -12,6 +12,9 @@
  // Disable warnings about unused parameters for kernel functions
  #pragma GCC diagnostic ignored "-Wunused-parameter"
-
+ 
 +#include <cstdlib>
 +#include <fstream>
 +
@@ -1757,7 +2178,7 @@ index cce4f651..67a11526 100644
  #include <rex/kernel/xboxkrnl/private.h>
  #include <rex/logging.h>
 @@ -123,6 +126,11 @@ u32 NtCreateFile_entry(mapped_u32 handle_out, u32 desired_access,
-
+ 
    // Compute path, possibly attrs relative.
    auto target_path = util::TranslateAnsiPath(REX_KERNEL_MEMORY(), object_name);
 +  if (const char* pd_file_log = std::getenv("TOOHUMAN_FILE_LOG")) {
@@ -1775,7 +2196,7 @@ index 8684edab..47b4baba 100644
 @@ -677,23 +677,24 @@ u32 MmIsAddressValid_entry(u32 address) {
    return heap->QueryRangeAccess(address, address) != rex::memory::PageAccess::kNoAccess;
  }
-
+ 
 +constexpr uint32_t kEncryptedMemoryStart = 0x8C000000;
 +constexpr uint32_t kEncryptedMemoryEnd = 0x90000000;
 +
@@ -1784,12 +2205,12 @@ index 8684edab..47b4baba 100644
 +  if (!region_size || region_size > 16 * 1024 * 1024 || !base_addr_ptr) {
      return X_STATUS_INVALID_PARAMETER;
    }
-
+ 
    const uint32_t region_size_adjusted = rex::round_up(uint32_t(region_size), 64 * 1024);
 -  if (region_size_adjusted > 16 * 1024 * 1024) {
 -    return X_STATUS_INVALID_PARAMETER;
 -  }
-
+ 
    uint32_t out_address = 0;
 -  auto heap = REX_KERNEL_MEMORY()->LookupHeap(0x8C000000);
 +  auto heap = REX_KERNEL_MEMORY()->LookupHeap(kEncryptedMemoryStart);
@@ -1806,7 +2227,7 @@ index 8684edab..47b4baba 100644
 @@ -703,24 +704,16 @@ u32 NtAllocateEncryptedMemory_entry(u32 unk, u32 region_size, mapped_u32 base_ad
    return X_STATUS_SUCCESS;
  }
-
+ 
 -u32 NtFreeEncryptedMemory_entry(u32 region_type, mapped_u32 base_address_ptr) {
 -  if (!base_address_ptr) {
 +u32 NtFreeEncryptedMemory_entry(u32 region_type, u32 base_address) {
@@ -1817,7 +2238,7 @@ index 8684edab..47b4baba 100644
 +      base_address % heap->page_size()) {
      return X_STATUS_INVALID_PARAMETER;
    }
-
+ 
 -  auto heap = REX_KERNEL_MEMORY()->LookupHeap(0x80000000);
 -  if (!heap) {
 -    return X_STATUS_INVALID_PARAMETER;
@@ -1833,7 +2254,7 @@ index 8684edab..47b4baba 100644
 -  return X_STATUS_SUCCESS;
 +  return heap->Release(base_address) ? X_STATUS_SUCCESS : X_STATUS_INVALID_PARAMETER;
  }
-
+ 
  }  // namespace rex::kernel::xboxkrnl
 diff --git a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
 index 57fd1614..ba997b31 100644
@@ -1842,7 +2263,7 @@ index 57fd1614..ba997b31 100644
 @@ -39,6 +39,49 @@
  #include <rex/thread/atomic.h>
  #include <rex/thread/mutex.h>
-
+ 
 +// PORT DIAGNOSTIC: wait/signal graph logging. Remove once game runs.
 +#include <unordered_set>
 +#include <mutex>
@@ -1891,7 +2312,7 @@ index 57fd1614..ba997b31 100644
  using rex::runtime::current_ppc_context;
 @@ -144,6 +187,9 @@ u32 ExCreateThread_entry(mapped_u32 handle_ptr, u32 stack_size, mapped_u32 threa
        start_context.guest_address(), creation_flags, true, false, guest_process));
-
+ 
    X_STATUS result = thread->Create();
 +  REXKRNL_INFO("[port-diag] ExCreateThread start={:08x} ctx={:08x} flags={:#x} -> {:08X} {}",
 +               start_address.guest_address(), start_context.guest_address(),
@@ -1901,7 +2322,7 @@ index 57fd1614..ba997b31 100644
      REXKRNL_ERROR("Thread creation failed: {:08X}", result);
 @@ -452,6 +498,7 @@ u32 KeTlsSetValue_entry(u32 tls_index, u32 tls_value) {
  }
-
+ 
  void KeInitializeEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 event_type, u32 initial_state) {
 +  PortDiagInit(event_ptr.guest_address());
    event_ptr.Zero();
@@ -1909,12 +2330,12 @@ index 57fd1614..ba997b31 100644
    event_ptr->header.signal_state = (uint32_t)initial_state;
 @@ -473,6 +520,7 @@ uint32_t xeKeSetEvent(X_KEVENT* event_ptr, uint32_t increment, uint32_t wait) {
  }
-
+ 
  u32 KeSetEvent_entry(ppc_ptr_t<X_KEVENT> event_ptr, u32 increment, u32 wait) {
 +  PortDiagSignal("SETEVENT", event_ptr.guest_address());
    return xeKeSetEvent(event_ptr, increment, wait);
  }
-
+ 
 @@ -844,8 +892,18 @@ u32 KeWaitForSingleObject_entry(mapped_void object_ptr, u32 wait_reason, u32 pro
    // object_ptr.guest_address(), (uint32_t)wait_reason,
    //(uint32_t)processor_mode, (uint32_t)alertable,
@@ -1944,7 +2365,7 @@ index 57fd1614..ba997b31 100644
        XThread::GetCurrentThread()->DeliverAPCs();
 @@ -885,9 +944,28 @@ u32 KeWaitForMultipleObjects_entry(u32 count, mapped_u32 objects_ptr, u32 wait_t
    }
-
+ 
    uint64_t timeout = timeout_ptr ? static_cast<uint64_t>(*timeout_ptr) : 0u;
 +  for (uint32_t n = 0; n < count; n++)
 +    PortDiagWait("WAITN", objects_ptr[n], timeout, timeout_ptr != nullptr);
@@ -1974,7 +2395,7 @@ index 57fd1614..ba997b31 100644
 @@ -909,8 +987,22 @@ uint32_t xeNtWaitForMultipleObjectsEx(uint32_t count, rex::be<uint32_t>* handles
      objects.push_back(std::move(object));
    }
-
+ 
 +  for (uint32_t n = 0; n < count; n++) PortDiagWait("NTWAITN", handles[n], timeout_ptr ? *timeout_ptr : 0, timeout_ptr != nullptr);
 +  auto pd_start = std::chrono::steady_clock::now();
    auto result = XObject::WaitMultiple(count, reinterpret_cast<XObject**>(objects.data()), wait_type,
@@ -2001,7 +2422,7 @@ index bd431095..a9c3b23a 100644
 @@ -13,12 +13,14 @@
   *              role as a function dispatch table rather than a CPU emulator.
   */
-
+ 
 +#include <unordered_set>
  #include <rex/assert.h>
  #include <rex/dbg.h>
@@ -2015,7 +2436,7 @@ index bd431095..a9c3b23a 100644
  #include <rex/system/thread_state.h>
 @@ -35,8 +37,13 @@ FunctionDispatcher* GetBoundFunctionDispatcher() {
  }  // namespace
-
+ 
  static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* /*base*/) {
 -  REX_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
 -            ctx.last_indirect_target);
@@ -2027,7 +2448,7 @@ index bd431095..a9c3b23a 100644
 +                 ctx.last_indirect_target);
 +  }
  }
-
+ 
  PPCFunc* ResolveIndirectFunction(uint32_t guest_address) {
 @@ -66,6 +73,34 @@ bool FunctionDispatcher::Execute(ThreadState* thread_state, uint32_t address) {
      REXCPU_ERROR("Execute({:08X}): function not in function table", address);
@@ -2061,7 +2482,7 @@ index bd431095..a9c3b23a 100644
 +                  (void*)fn, thread_state->context()->lr);
 +    }
 +  }
-
+ 
    auto* ctx = thread_state->context();
    auto* previous_thread_state = ThreadState::Get();
 diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
@@ -2075,7 +2496,7 @@ index 76cc8776..ed0f26b1 100644
 +#include <rex/system/thread_state.h>
  #include <rex/system/xmemory.h>
  #include <rex/thread.h>
-
+ 
 @@ -543,10 +544,30 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
    uint32_t virtual_address = HostToGuestVirtual(host_address);
    BaseHeap* heap = LookupHeap(virtual_address);
@@ -2108,7 +2529,262 @@ index 76cc8776..ed0f26b1 100644
 +        pd_r11, pd_r30);
      return false;
    }
-
+ 
+diff --git a/src/ui/imgui_drawer.cpp b/src/ui/imgui_drawer.cpp
+index f270f3c0..5975e1b3 100644
+--- a/src/ui/imgui_drawer.cpp
++++ b/src/ui/imgui_drawer.cpp
+@@ -9,6 +9,7 @@
+  * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
+  */
+ 
++#include <atomic>
+ #include <cfloat>
+ #include <cstring>
+ #include <filesystem>
+@@ -88,6 +89,10 @@ void ApplyDefaultStyle(ImGuiStyle& style) {
+ 
+ }  // namespace
+ 
++namespace {
++std::atomic<bool> host_ui_input_capturing{false};
++}  // namespace
++
+ ImGuiDrawer::ImGuiDrawer(rex::ui::Window* window, size_t z_order, FontSetupCallback font_setup,
+                          StyleSetupCallback style_setup)
+     : window_(window),
+@@ -132,6 +137,22 @@ void ImGuiDrawer::AddDialog(ImGuiDialog* dialog) {
+     }
+   }
+   dialogs_.push_back(dialog);
++  if (dialog->captures_input()) {
++    host_ui_input_capturing.store(true, std::memory_order_relaxed);
++  }
++}
++
++bool IsHostUiInputCapturing() {
++  return host_ui_input_capturing.load(std::memory_order_relaxed);
++}
++
++bool ImGuiDrawer::HasInputCapturingDialog() const {
++  for (const ImGuiDialog* dialog : dialogs_) {
++    if (dialog->captures_input()) {
++      return true;
++    }
++  }
++  return false;
+ }
+ 
+ void ImGuiDrawer::RemoveDialog(ImGuiDialog* dialog) {
+@@ -148,6 +169,7 @@ void ImGuiDrawer::RemoveDialog(ImGuiDialog* dialog) {
+     }
+   }
+   dialogs_.erase(it);
++  host_ui_input_capturing.store(HasInputCapturingDialog(), std::memory_order_relaxed);
+   DetachIfLastDialogRemoved();
+ }
+ 
+@@ -524,11 +546,16 @@ void ImGuiDrawer::OnMouseDown(MouseEvent& e) {
+     }
+   }
+   if (button >= 0 && button < std::size(io.MouseDown)) {
+-    if (!io.MouseDown[button]) {
+-      if (!ImGui::IsAnyMouseDown()) {
++    if (!button_down_state_[button]) {
++      if (!ImGui::IsAnyMouseDown() && !button_down_state_[0] && !button_down_state_[1]) {
+         window_->CaptureMouse();
+       }
+-      io.MouseDown[button] = true;
++      // Queue the event and track the press separately from io.MouseDown:
++      // ImGui consumes queued events only while building a frame, so a press
++      // and release that both arrive between two frames would otherwise look
++      // like a release of a button that was never down.
++      button_down_state_[button] = true;
++      io.AddMouseButtonEvent(button, true);
+     }
+   }
+ }
+@@ -556,9 +583,10 @@ void ImGuiDrawer::OnMouseUp(MouseEvent& e) {
+     }
+   }
+   if (button >= 0 && button < std::size(io.MouseDown)) {
+-    if (io.MouseDown[button]) {
+-      io.MouseDown[button] = false;
+-      if (!ImGui::IsAnyMouseDown()) {
++    if (button_down_state_[button]) {
++      button_down_state_[button] = false;
++      io.AddMouseButtonEvent(button, false);
++      if (!button_down_state_[0] && !button_down_state_[1]) {
+         window_->ReleaseMouse();
+       }
+     }
+@@ -581,6 +609,7 @@ void ImGuiDrawer::OnTouchEvent(TouchEvent& e) {
+       // Switching from the mouse to touch input.
+       if (ImGui::IsAnyMouseDown()) {
+         std::memset(io.MouseDown, 0, sizeof(io.MouseDown));
++        button_down_state_[0] = button_down_state_[1] = false;
+         window_->ReleaseMouse();
+       }
+     }
+@@ -610,6 +639,7 @@ void ImGuiDrawer::ClearInput() {
+   }
+   io.MousePos = ImVec2(-FLT_MAX, -FLT_MAX);
+   std::memset(io.MouseDown, 0, sizeof(io.MouseDown));
++  button_down_state_[0] = button_down_state_[1] = false;
+   io.ClearInputKeys();
+   touch_pointer_id_ = TouchEvent::kPointerIDNone;
+   reset_mouse_position_after_next_frame_ = false;
+@@ -658,7 +688,11 @@ void ImGuiDrawer::SwitchToPhysicalMouseAndUpdateMousePosition(const MouseEvent&
+     // resetting to no buttons down (therefore not capturing).
+   }
+   reset_mouse_position_after_next_frame_ = false;
++  // Also queued so a move followed by a click inside one frame is ordered
++  // correctly - the click lands at the position the user saw.
+   UpdateMousePosition(float(e.x()), float(e.y()));
++  auto& io = GetIO();
++  io.AddMousePosEvent(io.MousePos.x, io.MousePos.y);
+ }
+ 
+ void ImGuiDrawer::PlatformSetImeData(ImGuiContext* context, ImGuiViewport* viewport,
+diff --git a/src/ui/overlay/achievements_overlay.cpp b/src/ui/overlay/achievements_overlay.cpp
+index e886a88c..eed0d206 100644
+--- a/src/ui/overlay/achievements_overlay.cpp
++++ b/src/ui/overlay/achievements_overlay.cpp
+@@ -23,7 +23,9 @@ AchievementsOverlayDialog::AchievementsOverlayDialog(ImGuiDrawer* imgui_drawer,
+                                                      rex::system::AchievementManager* achievements)
+     : ImGuiDialog(imgui_drawer),
+       achievements_(achievements),
+-      icon_cache_(immediate_drawer, runtime) {}
++      icon_cache_(immediate_drawer, runtime) {
++  captures_input_ = true;
++}
+ 
+ AchievementsOverlayDialog::~AchievementsOverlayDialog() {}
+ 
+diff --git a/src/ui/overlay/console_overlay.cpp b/src/ui/overlay/console_overlay.cpp
+index d70c1a1a..66553aee 100644
+--- a/src/ui/overlay/console_overlay.cpp
++++ b/src/ui/overlay/console_overlay.cpp
+@@ -24,7 +24,9 @@ static ImVec4 LevelColor(spdlog::level::level_enum level, const ConsoleStyle& st
+ }
+ 
+ ConsoleDialog::ConsoleDialog(ImGuiDrawer* imgui_drawer, std::shared_ptr<rex::LogCaptureSink> sink)
+-    : ImGuiDialog(imgui_drawer), sink_(std::move(sink)) {}
++    : ImGuiDialog(imgui_drawer), sink_(std::move(sink)) {
++  captures_input_ = true;
++}
+ 
+ ConsoleDialog::~ConsoleDialog() {}
+ 
+diff --git a/src/ui/overlay/debug_overlay.cpp b/src/ui/overlay/debug_overlay.cpp
+index 43d6c061..580d98fb 100644
+--- a/src/ui/overlay/debug_overlay.cpp
++++ b/src/ui/overlay/debug_overlay.cpp
+@@ -20,7 +20,9 @@
+ namespace rex::ui {
+ 
+ DebugOverlayDialog::DebugOverlayDialog(ImGuiDrawer* imgui_drawer, FrameStatsProvider stats_provider)
+-    : ImGuiDialog(imgui_drawer), stats_provider_(std::move(stats_provider)) {}
++    : ImGuiDialog(imgui_drawer), stats_provider_(std::move(stats_provider)) {
++  captures_input_ = true;
++}
+ 
+ DebugOverlayDialog::~DebugOverlayDialog() {}
+ 
+diff --git a/src/ui/overlay/settings_overlay.cpp b/src/ui/overlay/settings_overlay.cpp
+index 4ede1074..fb4da816 100644
+--- a/src/ui/overlay/settings_overlay.cpp
++++ b/src/ui/overlay/settings_overlay.cpp
+@@ -25,7 +25,9 @@
+ namespace rex::ui {
+ 
+ SettingsDialog::SettingsDialog(ImGuiDrawer* imgui_drawer, std::filesystem::path config_path)
+-    : ImGuiDialog(imgui_drawer), config_path_(std::move(config_path)) {}
++    : ImGuiDialog(imgui_drawer), config_path_(std::move(config_path)) {
++  captures_input_ = true;
++}
+ 
+ SettingsDialog::~SettingsDialog() {}
+ 
+@@ -232,7 +234,9 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
+         if (depth > 0)
+           ImGui::Unindent(8.0f);
+       } else {
+-        // Parent node with children - use tree node
++        // Parent node with children - use tree node. OpenOnArrow keeps a
++        // label click from both toggling the node and selecting it, so one
++        // click means one thing.
+         ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow;
+         if (node.has_direct_entries) {
+           // Can be selected as well as expanded
+@@ -240,9 +244,13 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
+             flags |= ImGuiTreeNodeFlags_Selected;
+         }
+         bool open = ImGui::TreeNodeEx(node.label.c_str(), flags);
+-        if (ImGui::IsItemClicked() && node.has_direct_entries) {
++        if (ImGui::IsItemClicked(ImGuiMouseButton_Left) && node.has_direct_entries) {
+           selected_category_ = node.full_path;
+         }
++        if (ImGui::IsItemClicked(ImGuiMouseButton_Right)) {
++          // Right click opens/closes without disturbing the current selection.
++          open = !open;
++        }
+         if (open) {
+           draw_tree(node.children, depth + 1);
+           ImGui::TreePop();
+diff --git a/src/ui/presenter.cpp b/src/ui/presenter.cpp
+index 7360ed98..f4802223 100644
+--- a/src/ui/presenter.cpp
++++ b/src/ui/presenter.cpp
+@@ -12,6 +12,8 @@
+ #include <algorithm>
+ #include <atomic>
+ #include <cctype>
++#include <chrono>
++#include <thread>
+ #include <utility>
+ 
+ #include <rex/assert.h>
+@@ -29,6 +31,11 @@
+ REXCVAR_DEFINE_BOOL(host_present_from_non_ui_thread, true, "UI/Presenter",
+                     "Allow presentation from non-UI thread");
+ 
++REXCVAR_DEFINE_DOUBLE(present_fps_limit, 0.0, "UI/Presenter",
++                      "Cap guest output presentation rate in frames per second (0 = no limit)")
++    .range(0.0, 1000.0)
++    .lifecycle(rex::cvar::Lifecycle::kHotReload);
++
+ REXCVAR_DEFINE_BOOL(present_letterbox, true, "UI/Presenter",
+                     "Enable letterboxing for non-native aspect ratios");
+ 
+@@ -550,6 +557,27 @@ bool Presenter::RefreshGuestOutput(
+     uint32_t frontbuffer_width, uint32_t frontbuffer_height, uint32_t display_aspect_ratio_x,
+     uint32_t display_aspect_ratio_y,
+     std::function<bool(GuestOutputRefreshContext& context)> refresher) {
++  // Frame rate cap. Paced here because this is the one place every guest swap
++  // goes through, on whichever thread the backend presents from. Applied
++  // before the refresh so the guest is throttled too - when the guest runs
++  // uncapped it produces frames far faster than the cap and the backlog would
++  // show up as input latency.
++  const double fps_limit = REXCVAR_GET(present_fps_limit);
++  if (fps_limit > 0.0) {
++    const auto frame_period = std::chrono::duration<double>(1.0 / fps_limit);
++    const auto now = std::chrono::steady_clock::now();
++    if (present_fps_limit_last_frame_.time_since_epoch().count() != 0) {
++      const auto next_frame = present_fps_limit_last_frame_ +
++                              std::chrono::duration_cast<std::chrono::steady_clock::duration>(
++                                  frame_period);
++      if (next_frame > now) {
++        std::this_thread::sleep_until(next_frame);
++      }
++    }
++    present_fps_limit_last_frame_ = std::chrono::steady_clock::now();
++  } else {
++    present_fps_limit_last_frame_ = {};
++  }
+   GuestOutputProperties& writable_properties =
+       guest_output_properties_[guest_output_mailbox_writable_];
+   writable_properties.frontbuffer_width = frontbuffer_width;
 diff --git a/src/ui/vulkan/vulkan_device.cpp b/src/ui/vulkan/vulkan_device.cpp
 index 8197bb46..fa494016 100644
 --- a/src/ui/vulkan/vulkan_device.cpp
@@ -2116,7 +2792,7 @@ index 8197bb46..fa494016 100644
 @@ -466,10 +466,6 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
      supported_features.sparseResidencyAliased = VK_FALSE;
    }
-
+ 
 -  // Prefer using one queue for everything whenever possible for simplicity.
 -  // TODO(Triang3l): Research if separate queues for purposes like composition,
 -  // swapchain image presentation, and sparse binding, may be beneficial.
@@ -2127,7 +2803,7 @@ index 8197bb46..fa494016 100644
 @@ -478,8 +474,14 @@ std::unique_ptr<VulkanDevice> VulkanDevice::CreateIfSupported(
      device->queue_family_sparse_binding_ = first_queue_family_sparse_binding;
    }
-
+ 
 -  device->queue_families_[device->queue_family_graphics_compute_].queues.resize(std::max(
 -      size_t(1), device->queue_families_[device->queue_family_graphics_compute_].queues.size()));
 +  // Keep a blocking window-system present from holding the queue lock used
@@ -2148,7 +2824,7 @@ index 23645eff..e7b27a54 100644
 @@ -129,9 +129,6 @@ VulkanPresenter::PaintContext::Submission::~Submission() {
      dfn.vkDestroyCommandPool(device, draw_command_pool_, nullptr);
    }
-
+ 
 -  if (present_semaphore_ != VK_NULL_HANDLE) {
 -    dfn.vkDestroySemaphore(device, present_semaphore_, nullptr);
 -  }
@@ -2166,12 +2842,12 @@ index 23645eff..e7b27a54 100644
 -        "semaphore");
 -    return false;
 -  }
-
+ 
    VkCommandPoolCreateInfo command_pool_create_info;
    command_pool_create_info.sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO;
 @@ -190,15 +180,7 @@ bool VulkanPresenter::PaintContext::Submission::Initialize() {
  }
-
+ 
  VulkanPresenter::~VulkanPresenter() {
 -  // Destroy the swapchain after its images are not used for drawing anymore.
 -  // This is a confusing part in Vulkan, as vkQueuePresentKHR doesn't signal a
@@ -2184,12 +2860,12 @@ index 23645eff..e7b27a54 100644
 -  // This will await completion of all paint submissions also.
 +  // Wait for drawing and presentation before releasing the swapchain.
    paint_context_.DestroySwapchainAndVulkanSurface();
-
+ 
    // Await completion of the usage of everything before destroying anything
 @@ -885,6 +867,12 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
      // Successfully attached (at least for now).
    }
-
+ 
 +  const auto& present_queues =
 +      vulkan_device_->queue_families()[paint_context_.present_queue_family].queues;
 +  paint_context_.present_queue_index = present_queues.size() > 1 ? 1 : 0;
@@ -2202,7 +2878,7 @@ index 23645eff..e7b27a54 100644
 @@ -988,6 +976,22 @@ VulkanPresenter::ConnectOrReconnectPaintingToSurfaceFromUIThread(Surface& new_su
      return SurfacePaintConnectResult::kFailure;
    }
-
+ 
 +  // Reacquiring an image and waiting on its acquire semaphore orders the
 +  // next render against that image's previous presentation wait.
 +  const VkSemaphoreCreateInfo present_semaphore_create_info{
@@ -2224,7 +2900,7 @@ index 23645eff..e7b27a54 100644
    paint_context_.swapchain_framebuffers.reserve(paint_context_.swapchain_images.size());
 @@ -1426,11 +1430,18 @@ VkSwapchainKHR VulkanPresenter::PaintContext::CreateSwapchainForVulkanSurface(
  }
-
+ 
  VkSwapchainKHR VulkanPresenter::PaintContext::PrepareForSwapchainRetirement() {
 +  const VulkanDevice::Functions& dfn = vulkan_device->functions();
 +  const VkDevice device = vulkan_device->device();
@@ -2263,20 +2939,3 @@ index 23645eff..e7b27a54 100644
      present_result = dfn.vkQueuePresentKHR(queue_acquisition.queue(), &present_info);
    }
    switch (present_result) {
-diff --git a/include/rex/graphics/port_diag.h b/include/rex/graphics/port_diag.h
-new file mode 100644
-index 00000000..00000000
---- /dev/null
-+++ b/include/rex/graphics/port_diag.h
-@@ -0,0 +1,11 @@
-+#pragma once
-+
-+#include <atomic>
-+
-+namespace rex::graphics {
-+
-+// Number of ring write-pointer updates observed by the port diagnostics.
-+// Used to detect whether the title's render pump is actually running.
-+extern std::atomic<uint64_t> g_port_wp_count;
-+
-+}  // namespace rex::graphics

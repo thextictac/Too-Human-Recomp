@@ -88,6 +88,42 @@ The launcher uses `--clear_memory_page_state=false` and
 `--gpu_allow_invalid_fetch_constants=true` for the title's rendering path.
 Explicit game flags after the duration override these defaults.
 
+## Settings and customization
+
+Open **F4** while the game is running to reach the settings overlay. It stacks
+every registered cvar by category and supports text search, editable values,
+keybind rebinding, and a **Save to config** button. While it is open the game
+releases the pointer and stops reading gameplay input, so the mouse and
+keyboard belong to the overlay; closing it restores play. Achievement toasts
+never take input.
+
+Settings persist in `<user_data_root>/toohuman.toml` (user data, not the build
+directory), so different profiles can hold different bindings and rendering
+options. `tools/launch.py` seeds missing defaults into that file and otherwise
+leaves it alone: anything edited in the overlay survives the next launch. Only
+boot-critical workarounds stay on the command line
+(`--vulkan_async_skip_incomplete_frames`, `--async_shader_compilation`, paths,
+GPU plugin), so an old or hand-edited config cannot reintroduce the first
+ambush stall.
+
+- `present_fps_limit` (default 0 = uncapped) caps guest presentation rate in
+  frames per second. It is applied before each guest refresh, so an uncapped
+  guest cannot build up latency behind the cap.
+- `resolution_scale` (default 2) sets the internal render scale; it takes
+  effect at the next launch because the swapchain is sized once.
+- Keybinds are the `keybind_*` cvars in `Input/Keybinds/Controller`; the
+  important ones default to `a=Space`, `b=C`, `x=X`, `y=Y`,
+  `left_trigger=U`, `right_trigger=LMB,O`, `left_shoulder=Q`,
+  `right_shoulder=E`, `lstick=WASD`, `rstick=I/J/K/L`, `dpad=arrows`,
+  `back=Tab`, `start=Return`.
+- **Save to config writes only user-chosen values.** Values that came from
+  the command line (log file, data roots, GPU plugin) are launch setup, not
+  preferences, and are deliberately not persisted.
+
+Use `tools/launch.py --mute` for scripted or virtual-display runs: the guest
+still renders to Xvfb but audio would otherwise play through the host's real
+output device.
+
 Add `--log_noisy=true` after the duration to record the kernel import and
 GPU write-pointer traces during debugging.
 
@@ -106,10 +142,11 @@ order and falls back to `TOOHUMAN_INPUT_FILE` when the recording ends. This
 works for both the virtual-pad and live keyboard/mouse paths and is deterministic
 for a fixed boot timing.
 
-Add `--resolution_scale=2` after the duration for a 2× internal render
-resolution (the 720p guest image is drawn at 2560x1440 and downsampled). Higher
-values up to 8 are allowed by the SDK but cost more GPU time; 2× was verified
-in the hall, menus, and combat at roughly 100–115 guest swaps per second.
+Resolution is set by `resolution_scale` in the user config (default 2: the
+720p guest image is drawn at 2560x1440 and downsampled). Higher values up to 8
+are allowed by the SDK but cost more GPU time; 2× was verified in the hall,
+menus, and combat at roughly 100–115 guest swaps per second. Passing
+`--resolution_scale=N` after the duration still overrides it for a single run.
 
 ## Build layout
 
