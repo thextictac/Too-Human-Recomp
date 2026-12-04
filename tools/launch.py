@@ -31,20 +31,28 @@ LOGO_VIDEO = Path("Video/MSGS_Logo_whtFadeOut_720p30_5.1AUD.wmv")
 # Interleaved float32 in the standard 5.1 order at 48 kHz.
 LOGO_FRAME_BYTES = 6 * 4
 LOGO_MAX_BYTES = 30 * 48_000 * LOGO_FRAME_BYTES
+# Too Human's own layout on a pad is:
+#   LT tap re-centers the camera, LT hold + RS free-looks,
+#   RS attacks, RS click reloads, LS moves, LS up/down changes camera style,
+#   RT fires the equipped ranged weapon, LB equipment, RB menus,
+#   A jump, B dodge/skip, X battle cry, Y spider skill, Back skip-cinema.
+# The mouse feeds the right (attack/look) stick only while RMB free-look is
+# held; a RMB tap reports a short LT so the camera re-centers. LMB is RT
+# (primary fire), U is full LT (secondary fire).
 KEYBINDS = {
-    "a": "Return,Space",
-    "b": "Escape,Backspace",
+    "a": "Space",
+    "b": "C",
     "x": "X",
     "y": "Y",
     "left_shoulder": "Q",
     "right_shoulder": "E",
-    "left_trigger": "RMB,U",
+    "left_trigger": "U",
     "right_trigger": "LMB,O",
     "lstick_up": "W",
     "lstick_left": "A",
     "lstick_down": "S",
     "lstick_right": "D",
-    "lstick_press": "F",
+    "lstick_press": "V",
     "rstick_press": "R,MMB",
     "rstick_up": "I",
     "rstick_left": "J",
@@ -55,7 +63,7 @@ KEYBINDS = {
     "dpad_left": "Left",
     "dpad_right": "Right",
     "back": "Tab",
-    "start": "P",
+    "start": "Return",
 }
 
 

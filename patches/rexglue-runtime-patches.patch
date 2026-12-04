@@ -1288,6 +1288,54 @@ index ecbd940d..08e80064 100644
    SamplerParameters parameters;
 
    xenos::ClampMode fetch_clamp_x, fetch_clamp_y, fetch_clamp_z;
+diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
+index 3d2c3781..e1efcecf 100644
+--- a/src/input/mnk/mnk_input_driver.cpp
++++ b/src/input/mnk/mnk_input_driver.cpp
+@@ -29,6 +29,16 @@ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
+                     "from the keybind_rstick_* keys only");
+ REXCVAR_DEFINE_DOUBLE(mnk_sensitivity, 1.0, "Input", "Mouse sensitivity for right stick")
+     .range(0.01, 10.0);
++REXCVAR_DEFINE_BOOL(mnk_look_on_left_trigger, true, "Input",
++                    "Only feed mouse motion to the right stick while free-looking, matching "
++                    "Too Human's LT free-look. Off sends mouse motion continuously");
++REXCVAR_DEFINE_STRING(mnk_look_key, "RMB", "Input",
++                      "Hold this key/button to free-look with the mouse; release taps LT to "
++                      "re-center the camera");
++REXCVAR_DEFINE_INT32(mnk_look_trigger_level, 48, "Input",
++                     "Partial LT value reported while free-looking so the title enters look "
++                     "mode without crossing its secondary-fire threshold")
++    .range(0, 255);
+
+ REXCVAR_DEFINE_STRING(keybind_a, "Semicolon,Space", "Input/Keybinds/Controller", "A button");
+ REXCVAR_DEFINE_STRING(keybind_b, "Quote,Backspace", "Input/Keybinds/Controller", "B button");
+@@ -485,6 +495,13 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+   uint8_t lt = IsBindPressed(key_down_, REXCVAR_GET(keybind_left_trigger)) ? 0xFF : 0;
+   uint8_t rt = IsBindPressed(key_down_, REXCVAR_GET(keybind_right_trigger)) ? 0xFF : 0;
+
++  // A dedicated look key (default RMB) reports a partial LT rather than a full
++  // press: enough for Too Human's LT free-look mode, below secondary fire.
++  const bool look_held = IsBindPressed(key_down_, REXCVAR_GET(mnk_look_key));
++  if (look_held && REXCVAR_GET(mnk_look_on_left_trigger)) {
++    lt = std::max<uint8_t>(lt, static_cast<uint8_t>(REXCVAR_GET(mnk_look_trigger_level)));
++  }
++
+   int32_t lx = 0;
+   int32_t ly = 0;
+   if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_left)))
+@@ -507,7 +524,11 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+   if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_down)))
+     ry -= INT16_MAX;
+
+-  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
++  // Too Human free-look is hold LT + right stick; a tap of LT re-centers.
++  // Keep mouse motion out of the right stick unless the look key is held, so
++  // ordinary mouse movement doesn't swing the melee stick.
++  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive() &&
++      (!REXCVAR_GET(mnk_look_on_left_trigger) || look_held)) {
+     double sensitivity = REXCVAR_GET(mnk_sensitivity);
+     constexpr double kBaseScale = 200.0;
+     rx += static_cast<int32_t>(double(mouse_dx_) * sensitivity * kBaseScale);
 diff --git a/src/kernel/xam/xam_content_device.cpp b/src/kernel/xam/xam_content_device.cpp
 index f153b69e..0407d027 100644
 --- a/src/kernel/xam/xam_content_device.cpp
@@ -1319,7 +1367,7 @@ index f153b69e..0407d027 100644
 
    if (buffer_size_ptr) {
 diff --git a/src/kernel/xam/xam_input.cpp b/src/kernel/xam/xam_input.cpp
-index 80c3634f..4036060d 100644
+index 80c3634f..740d93fd 100644
 --- a/src/kernel/xam/xam_input.cpp
 +++ b/src/kernel/xam/xam_input.cpp
 @@ -9,6 +9,11 @@
@@ -1334,7 +1382,7 @@ index 80c3634f..4036060d 100644
  #include <rex/input/input.h>
  #include <rex/input/input_system.h>
  #include <rex/kernel/xam/private.h>
-@@ -93,6 +98,74 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+@@ -93,6 +98,126 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
 
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputgetstate(v=vs.85).aspx
  u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> input_state) {
@@ -1353,8 +1401,40 @@ index 80c3634f..4036060d 100644
 +  // on every poll; packet_number increments so the title sees button
 +  // transitions. The pad is exposed as user 0 only; reporting it for users 1-3
 +  // hides the title's save-device selection and Continue Campaign.
++  //
++  // TOOHUMAN_INPUT_RECORD=<path> appends every polled pad state as hex text,
++  // one line per poll, so a scripted or manual session can be replayed.
++  // TOOHUMAN_INPUT_REPLAY=<path> feeds those lines back instead of the live
++  // pad/file and ignores TOOHUMAN_INPUT_FILE until the recording runs out.
 +  static const char* pd_input_file = std::getenv("TOOHUMAN_INPUT_FILE");
-+  if (pd_input_file && input_state) {
++  static const char* pd_record_path = std::getenv("TOOHUMAN_INPUT_RECORD");
++  static const char* pd_replay_path = std::getenv("TOOHUMAN_INPUT_REPLAY");
++  static std::ofstream* pd_record_stream = nullptr;
++  static std::ifstream* pd_replay_stream = nullptr;
++  static bool pd_replay_done = false;
++  if (pd_record_path && !pd_record_stream) {
++    pd_record_stream = new std::ofstream(pd_record_path, std::ios::out | std::ios::trunc);
++    if (*pd_record_stream) {
++      REXKRNL_INFO("[port-diag] recording input to {}", pd_record_path);
++    } else {
++      delete pd_record_stream;
++      pd_record_stream = nullptr;
++      REXKRNL_ERROR("[port-diag] failed to open input recording {}", pd_record_path);
++    }
++  }
++  if (pd_replay_path && !pd_replay_stream) {
++    pd_replay_stream = new std::ifstream(pd_replay_path);
++    if (*pd_replay_stream) {
++      REXKRNL_INFO("[port-diag] replaying input from {}", pd_replay_path);
++    } else {
++      delete pd_replay_stream;
++      pd_replay_stream = nullptr;
++      pd_replay_done = true;
++      REXKRNL_ERROR("[port-diag] failed to open input recording {}", pd_replay_path);
++    }
++  }
++
++  if ((pd_input_file || pd_replay_stream) && input_state) {
 +    // Only user 0 owns the injected pad. Reporting the same pad as connected
 +    // for users 1-3 makes the title believe four profiles/controllers are
 +    // present and suppresses the save-device selection flow.
@@ -1364,9 +1444,25 @@ index 80c3634f..4036060d 100644
 +    static uint32_t pd_packet = 0;
 +    uint32_t buttons = 0;
 +    int lx = 0, ly = 0, rx = 0, ry = 0, lt = 0, rt = 0;
-+    std::ifstream f(pd_input_file);
-+    if (f) {
-+      f >> std::hex >> buttons >> lx >> ly >> rx >> ry >> lt >> rt;
++    bool have_state = false;
++    if (pd_replay_stream && !pd_replay_done) {
++      if (*pd_replay_stream >> std::hex >> buttons >> lx >> ly >> rx >> ry >> lt >> rt) {
++        have_state = true;
++      } else {
++        pd_replay_done = true;
++        REXKRNL_INFO("[port-diag] input replay finished at poll #{}", pd_packet);
++      }
++    }
++    if (!have_state && pd_input_file) {
++      std::ifstream f(pd_input_file);
++      if (f) {
++        f >> std::hex >> buttons >> lx >> ly >> rx >> ry >> lt >> rt;
++        have_state = true;
++      }
++    }
++    if (!have_state) {
++      buttons = 0;
++      lx = ly = rx = ry = lt = rt = 0;
 +    }
 +    input_state.Zero();
 +    input_state->packet_number = ++pd_packet;
@@ -1377,6 +1473,10 @@ index 80c3634f..4036060d 100644
 +    input_state->gamepad.thumb_ly = static_cast<int16_t>(ly);
 +    input_state->gamepad.thumb_rx = static_cast<int16_t>(rx);
 +    input_state->gamepad.thumb_ry = static_cast<int16_t>(ry);
++    if (pd_record_stream && *pd_record_stream) {
++      *pd_record_stream << std::hex << buttons << ' ' << lx << ' ' << ly << ' ' << rx << ' '
++                        << ry << ' ' << lt << ' ' << rt << '\n';
++    }
 +    if (pd_packet <= 3 || (buttons && pd_packet % 50 == 0)) {
 +      REXKRNL_INFO("[port-diag] VIRTINPUT #{:08x} buttons={:08x} lx={} ly={}",
 +                   pd_packet, buttons, lx, ly);
@@ -1409,12 +1509,22 @@ index 80c3634f..4036060d 100644
    // Games call this with a NULL state ptr, probably as a query.
    static int call_count = 0;
    if (++call_count <= 5) {
-@@ -112,7 +185,20 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
+@@ -112,7 +237,30 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
    }
 
    auto* is = input_system();
 -  return is->GetState(actual_user_index, input_state);
 +  const auto result = is->GetState(actual_user_index, input_state);
++  if (pd_record_stream && *pd_record_stream && result == X_ERROR_SUCCESS && input_state &&
++      (actual_user_index == 0 || (flags & XINPUT_FLAG_ANY_USER))) {
++    const auto& pad = input_state->gamepad;
++    *pd_record_stream << std::hex << static_cast<uint16_t>(pad.buttons) << ' '
++                      << static_cast<int16_t>(pad.thumb_lx) << ' '
++                      << static_cast<int16_t>(pad.thumb_ly) << ' '
++                      << static_cast<int16_t>(pad.thumb_rx) << ' '
++                      << static_cast<int16_t>(pad.thumb_ry) << ' ' << unsigned(pad.left_trigger)
++                      << ' ' << unsigned(pad.right_trigger) << '\n';
++  }
 +  static const bool log_input = std::getenv("TOOHUMAN_INPUT_DIAG") != nullptr;
 +  if (log_input && actual_user_index == 0 && result == X_ERROR_SUCCESS && input_state) {
 +    const auto& pad = input_state->gamepad;
@@ -1431,7 +1541,7 @@ index 80c3634f..4036060d 100644
  }
 
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputsetstate(v=vs.85).aspx
-@@ -164,6 +250,73 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
+@@ -164,6 +312,73 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
      return X_ERROR_BAD_ARGUMENTS;
    }
 
@@ -2155,7 +2265,7 @@ index 23645eff..e7b27a54 100644
    switch (present_result) {
 diff --git a/include/rex/graphics/port_diag.h b/include/rex/graphics/port_diag.h
 new file mode 100644
-index 00000000..c757231c
+index 00000000..00000000
 --- /dev/null
 +++ b/include/rex/graphics/port_diag.h
 @@ -0,0 +1,11 @@

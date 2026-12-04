@@ -2065,3 +2065,43 @@ and a fresh cold boot per trial.
   synchronous pipeline hang itself remains undiagnosed at the driver level; a
   gdb-parent run with SIGINT on the stuck render thread is the follow-up if
   async is ever reverted.
+
+## Session 49 — 2026-12-03 (2× scaling, full mnk mapping, input record/replay)
+
+- **Resolution scaling**: `--resolution_scale=2` works on the Xenos/Vulkan
+  path. The log confirms `Vulkan draw-scale swap sizing: packet=1280x720,
+  src_scaled=2560x1440, active=2560x1440` and the runtime emits the expected
+  "experimental" warning. The 720p guest image is rendered at 2560x1440 and
+  downsampled to the 1280x720 swapchain; the title screen, main menu, Hall of
+  Heroes checkpoint, HUD, and combat all render correctly and visibly sharper.
+  Measured `VdSwap` rates at 2×: 85-119/s in menu/intro scenes and 106-116/s
+  during hall movement, i.e. no systematic regression versus 1×.
+- **KB/M remap for all inputs**: the launcher now maps the pad to Too Human's
+  actual layout: Space=A (jump), C=B (dodge/skip), X=battle cry, Y=spider,
+  Q=LB, E=RB, U=LT (secondary fire), LMB=RT (primary fire), V=LS press,
+  R/MMB=RS press (reload), WASD=LS, IJKL=RS, arrows=D-pad, Tab=Back,
+  Return=Start. The runtime's `mnk_look_key` (default RMB) holds a partial LT
+  (value 48, below secondary fire) while feed mouse motion into the right
+  stick, so mouse free-look matches the title's hold-LT scheme; releasing RMB
+  taps LT, which re-centers the camera. Without RMB, mouse motion is ignored
+  by the attack stick. Verified in-game: WASD moved Baldur, RMB+right-stick
+  and RMB+mouse rotated the camera, RMB release/LT tap recentered, LMB fired.
+- **Input record/replay**: `TOOHUMAN_INPUT_RECORD=<path>` writes every polled
+  pad state as seven hex fields per line; `TOOHUMAN_INPUT_REPLAY=<path>` feeds
+  those lines back deterministically, separately for the virtual pad branch and
+  the host mnk branch. Replay from a recording of the boot/skip/menu/checkpoint
+  sequence reproduced the same checkpoint load and forward movement in a fresh
+  process at 2× scale (screenshot `/tmp/kilo/replay_state2.png`).
+- **Evidence**: recordings at `/tmp/kilo/th_record.txt` (14,540 polls, 48 A
+  presses, 5 Start presses; seven fields per line) and the 2x screenshots
+  `/tmp/kilo/scale2_state1.png`, `scale2_title1.png`, `scale2_menu1.png`,
+  `scale2_spawn1.png`, `scale2_move1.png`, plus the mnk look tests
+  `/tmp/kilo/look2.png` and `/tmp/kilo/mouse_look1.png`.
+- **Patch maintenance**: `patches/rexglue-runtime-patches.patch` regenerated
+  from the SDK working tree plus the untracked `port_diag.h` (31 files,
+  2,282 lines, trailing whitespace stripped) and validated with
+  `git apply --check --reverse` in the SDK checkout.
+- **Open items**: campaign traversal from the red-tendril chamber still needs
+  a full pass; the synchronous pipeline hang remains undiagnosed at the driver
+  level (async compilation is the default workaround). Autosave after the
+  first ambush is still unverified.
