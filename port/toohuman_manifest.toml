@@ -164,3 +164,62 @@ end = 0x826E5398
 # Hall of Heroes spy/ambush sequence at the bench-hall threshold.
 [entrypoint.functions."0x8256F180"]
 end = 0x8256F190
+
+# Additional virtual dispatch/adjustor targets reached during the first live
+# Hall of Heroes session (launch-lsf0hyme, 2026-12-03). Each size is taken from
+# the dumped bytes up to the next entry, including the 16-byte thunk family at
+# 0x824F6B28..0x824F6C38 and the delegate siblings at 0x8256F1A0.
+[entrypoint.functions."0x823E1D88"]
+end = 0x823E1D98
+[entrypoint.functions."0x823E1E10"]
+end = 0x823E1E18
+[entrypoint.functions."0x823E3410"]
+end = 0x823E3418
+[entrypoint.functions."0x823E45B8"]
+end = 0x823E45C4
+[entrypoint.functions."0x823E5128"]
+end = 0x823E5130
+[entrypoint.functions."0x823E6920"]
+end = 0x823E6930
+[entrypoint.functions."0x823E6930"]
+end = 0x823E6940
+[entrypoint.functions."0x824CD1D8"]
+end = 0x824CD200
+[entrypoint.functions."0x824D6028"]
+end = 0x824D605C
+[entrypoint.functions."0x824DF080"]
+end = 0x824DF090
+[entrypoint.functions."0x824F6B28"]
+end = 0x824F6B38
+[entrypoint.functions."0x824F6B38"]
+end = 0x824F6B48
+[entrypoint.functions."0x824F6B48"]
+end = 0x824F6B58
+[entrypoint.functions."0x824F6B68"]
+end = 0x824F6B78
+[entrypoint.functions."0x824F6B78"]
+end = 0x824F6B88
+[entrypoint.functions."0x824F6B88"]
+end = 0x824F6B98
+[entrypoint.functions."0x824F6BD8"]
+end = 0x824F6BE8
+[entrypoint.functions."0x824F6BE8"]
+end = 0x824F6BF8
+[entrypoint.functions."0x824F6C18"]
+end = 0x824F6C28
+[entrypoint.functions."0x824F6C28"]
+end = 0x824F6C38
+[entrypoint.functions."0x8251F2B0"]
+end = 0x8251F2BC
+[entrypoint.functions."0x8256F190"]
+end = 0x8256F1A0
+[entrypoint.functions."0x8260F688"]
+end = 0x8260F6B0
+[entrypoint.functions."0x826158B0"]
+end = 0x826158C0
+[entrypoint.functions."0x82644CD8"]
+end = 0x82644CE8
+[entrypoint.functions."0x826501D8"]
+end = 0x82650228
+[entrypoint.functions."0x82E4A660"]
+end = 0x82E4A678

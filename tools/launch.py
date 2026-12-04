@@ -239,7 +239,10 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
         environment["TOOHUMAN_INPUT_FILE"] = str(auto_input)
     elif environment.get("TOOHUMAN_INPUT_FILE"):
         environment["TOOHUMAN_INPUT_FILE"] = str(Path(environment["TOOHUMAN_INPUT_FILE"]).resolve())
-    if environment.get("TOOHUMAN_INPUT_FILE"):
+    # File-driven input normally disables the mnk driver so its keyboard/mouse
+    # state cannot race the injected pad. Keep it enabled only when a test also
+    # needs host keyboard/mouse events (for example xdotool-driven name entry).
+    if environment.get("TOOHUMAN_INPUT_FILE") and not environment.get("TOOHUMAN_KEEP_MNK"):
         command = [*command, "--mnk_mode=false", "--mnk_mouse=false"]
 
     process = subprocess.Popen([*command, f"--log_file={log.path}"], cwd=build, env=environment)

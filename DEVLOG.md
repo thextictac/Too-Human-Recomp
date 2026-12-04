@@ -1979,3 +1979,45 @@ and a fresh cold boot per trial.
   sequence now has all known entry points registered and needs a replay to
   confirm it transitions into combat. The save-device/Continue path remains
   unverified, and a live keyboard/mouse session was left running for the user.
+
+## Session 47 — 2026-12-03 (save-device selection and checkpoint reload)
+
+- **Additional live-session dispatch targets**: the 27 indirect calls observed
+  during the 17:40 live Hall of Heroes session were registered with exact
+  boundaries. They cover the `0x824F6B28..0x824F6C38` thunk family, the
+  `0x8256F190`/`0x8256F1A0` delegate siblings, and the remaining scene/menu
+  helpers listed in the manifest. Code generation wrote 36 files with 443
+  unchanged and 0 deleted; the rebuilt port loaded the checkpoint and played
+  the hall with 0 guest faults and 0 `port-discovery` lines.
+- **Symptom**: with the file-driven virtual pad, a copied profile and
+  `TH1_SaveGame0` were present but the main menu showed no Continue Campaign.
+  Start Campaign raised `PROCEED WITHOUT SAVING`, and Create Character showed
+  `CANNOT SAVE`/`NoManageProfileIfNoDeviceSelectedOrNotLoggedIn`. No
+  `XamShowDeviceSelectorUI`, `XamContentCreateEnumerator`, or
+  `XamContentGetDeviceData` call occurred in those runs.
+- **Control experiment**: a headless run using the real mnk keyboard (no
+  `TOOHUMAN_INPUT_FILE`) showed Continue Campaign and Character: Test 1.
+  The log then recorded `XamShowDeviceSelectorUI(user=0, type=00000001)` and
+  `XamContentGetDeviceData(id=1, known=true)`. Pressing A loaded the Test 1
+  checkpoint into the Hall of Heroes.
+- **Root cause**: the virtual pad implementation in `XamInputGetState` returned
+  the same successful state for user indexes 0-3. The title treated four
+  controllers/profiles as present and suppressed its save-device selection
+  flow. It was not a save-file, profile-XUID, or mnk-controller problem.
+- **Fix**: the injected pad now answers only user 0; users 1-3 return
+  `X_ERROR_DEVICE_NOT_CONNECTED`. With that change, the default virtual-pad
+  launcher (mnk disabled by `launch.py`) produced the same Continue Campaign
+  menu and loaded the checkpoint. `TOOHUMAN_KEEP_MNK=1` remains available only
+  for tests that also need host keyboard/mouse events.
+- **Evidence**: `launch-39vwfgqp` recorded the device selector at 19:39:20 and
+  loaded the save at 19:39:21. The 6144-byte save payload and 328-byte header
+  were rewritten at 19:30:10 during the checkpoint session. Screenshots:
+  `/tmp/kilo/nomk_menu1.png` (Continue Campaign/Test 1) and
+  `/tmp/kilo/vinput_spawn1.png` (Hall of Heroes after reload).
+- **Operations note**: do not overwrite the mapped `librexruntime.so` in place
+  while the game is running; replacing it with `cp` caused one test process to
+  exit with SIGSEGV. Stop the process or install the new library with an
+  atomic rename.
+- **Open items**: replay from the hall checkpoint through the first ambush,
+  verify autosave/Continue after a fresh campaign, then test
+  `--resolution_scale=2` and implement the mnk camera/attack remap.
