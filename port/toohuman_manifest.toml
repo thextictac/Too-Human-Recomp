@@ -185,6 +185,11 @@ end = 0x823E1D98
 end = 0x823E1E18
 [entrypoint.functions."0x823E3410"]
 end = 0x823E3418
+# r3 adjustor thunk (+0x7C) reached during the Valkyrie death/respawn sequence
+# in the post-ambush arena (03:12:56 run). The next thunk begins at +8, so the
+# boundary is instruction-exact from the gdb dump.
+[entrypoint.functions."0x823E3430"]
+end = 0x823E3438
 [entrypoint.functions."0x823E45B8"]
 end = 0x823E45C4
 [entrypoint.functions."0x823E5128"]
