@@ -2105,3 +2105,29 @@ and a fresh cold boot per trial.
   a full pass; the synchronous pipeline hang remains undiagnosed at the driver
   level (async compilation is the default workaround). Autosave after the
   first ambush is still unverified.
+
+## Session 50 — 2026-12-04 (manual save, post-ambush resume, 2× campaign)
+
+- **Manual SAVE GAME verified**: after clearing the first-ambush arena and
+  walking into the statue hall, the pause-ring SAVE GAME wrote a fresh
+  6144-byte `savegame.txt` plus the profile at 00:06:02, well past the
+  original checkpoint. Save files:
+  `/tmp/kilo/toohuman-userdata-test/B13EBABEBABEBABE/4D5307DE/00000001/TH1_SaveGame0/savegame.txt`
+  (backed up to `/tmp/kilo/toohuman-userdata-arena-save` after the write).
+- **Reload verified**: a fresh process at `--resolution_scale=2` showed
+  Continue Campaign / Character: Test 1, passed the save-device selector,
+  and resumed in the post-ambush statue hall facing the lit archway
+  (`/tmp/kilo/reload_spawn1.png`, `/tmp/kilo/next_zone1.png`). This confirms
+  manual saves are usable checkpoints, not just autosave.
+- **2× campaign progress**: the reloaded save was carried through the statue
+  hall, the fissure/causeway fight (spider mech plus gold elite), the
+  wrecked-ship hall, and into a new red-tendril arena with a copper mech
+  cinematic. Presentation stayed at ~96–115 guest `VdSwap` packets per 2 s,
+  with zero `port-discovery` unregistered-call lines.
+- **Controls confirmed on the live path**: LT tap recenters, hold LT + right
+  stick free-looks, and the virtual pad D-pad navigates the pause ring.
+  Manual save needs D-pad down twice from CONTROLS (CONTROLS → QUIT GAME →
+  SAVE GAME) then A, and A again on the confirmation.
+- **Remaining**: finish this arena's exit route, look for the next zone
+  checkpoint, then continue toward the first boss. The synchronous pipeline
+  hang and the exact zone-transition autosave remain open items.
