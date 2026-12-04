@@ -2131,3 +2131,36 @@ and a fresh cold boot per trial.
 - **Remaining**: finish this arena's exit route, look for the next zone
   checkpoint, then continue toward the first boss. The synchronous pipeline
   hang and the exact zone-transition autosave remain open items.
+
+## Session 51 — 2026-12-04 (runtime install trap, thunk verification)
+
+- **Dispatch targets**: three `port-discovery` calls appeared during the
+  copper-mech cinematic at the arena exit: `0x823ED140`, `0x824F6C38`, and
+  `0x00000000` (a null vtable slot, already treated as a no-op). Dumped raw
+  guest bytes with the codegen binary under gdb: `0x823ED140` is a 16-byte
+  r3-adjustor thunk (tail branch at +0xC) and `0x824F6C38` is the next vtable
+  thunk after the existing `0x824F6C28` entry (loads slot +0x494). Both were
+  registered with exact ends `0x823ED150` and `0x824F6C48`; manifest now has
+  95 functions, codegen wrote 7 files, and the port rebuilt.
+- **Important build trap**: `port/out/sdk-linux-amd64` is the isolated SDK
+  install the port links against (`CMAKE_PREFIX_PATH` and `rexglue_DIR`), and
+  the `toohuman` POST_BUILD step copies `rex::runtime` from there beside the
+  executable. Rebuilding the SDK only updates
+  `rexglue-sdk/out/linux-amd64/Release`, so a rebuilt game silently ran the
+  stale Dec 2 install-tree runtime and lost every patch (no
+  `ShowDeviceSelectorUI`, no Continue Campaign, no save-diag/instrumentation).
+  **Fix**: `tools/install_runtime.sh` atomically installs the patched runtime
+  into both `port/out/sdk-linux-amd64/lib` and
+  `port/out/build/linux-amd64-release`. Run it after every SDK rebuild and
+  before rebuilding `toohuman`.
+- **Verification**: with both copies at sha256 `e5b4cac3...`, the rebuilt
+  binary booted into the intro, `GetSigninState user=0 -> 1` and
+  `ShowDeviceSelectorUI ... device=1` appeared again, Continue Campaign /
+  Test 1 loaded, and the checkpoint ran at ~114-116 swaps/s at 2× with 0
+  `port-discovery` lines and no faults.
+- **Status**: resolution scaling (2×), full KB/M mapping, and input
+  record/replay are implemented, verified in-game, documented in PORT.md, and
+  committed. Campaign play has reached the post-ambush statue hall and the
+  arena-exit cinematic; the remaining work is continued traversal. Manual
+  free-look camera + WASD remains awkward for blind scripted navigation, so
+  further campaign passes are best done interactively or with recorded input.
