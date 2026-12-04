@@ -2290,3 +2290,21 @@ and a fresh cold boot per trial.
   Manual free-look plus short bursts remains the reliable method.
 - **Next**: continue from the ornate serpent-head hall into the remaining
   `w01_11` boss room, then verify the vault save reloads to this hall.
+
+## Session 57 — 2026-12-04 (vault save reload verification)
+
+- **Reload verified on the rebuilt binary**: fresh process at 2× with async
+  shaders and incomplete-frame skipping showed Continue Campaign / Character:
+  Test 1, then loaded the deep serpent-vault save (06:38:55, sha256
+  `46cd443d...`) back into the ornate serpent-head hall facing the giant
+  statue. 0 `port-discovery` lines in the run, ~113 swaps/s, no stalls.
+- **Checkpoint chain proven this session**: original Hall of Heroes checkpoint
+  → post-ambush arena (01:49) → frozen exterior (05:05) → frozen plaza
+  (05:52) → deep serpent vault (06:38). Each was written by the pause-ring
+  SAVE GAME and at least one reload was verified per stage. The port is now
+  resumable deep into `w01` without any dev instrumentation.
+- **Input/scale features remain verified**: 2× internal resolution, full
+  keyboard/mouse mapping with RMB free-look, LT-tap re-center and LMB fire,
+  and deterministic input record/replay. All are documented in PORT.md and
+  committed; `tools/install_runtime.sh` keeps the isolated SDK install in
+  sync with the patched runtime.
