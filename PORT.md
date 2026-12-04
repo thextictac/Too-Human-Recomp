@@ -180,3 +180,23 @@ menus, and combat at roughly 100–115 guest swaps per second. Passing
 
 See [DEVLOG.md](DEVLOG.md) for debugging history and remaining guest driver,
 rendering, and character-flow issues.
+
+## Known issues
+
+- **Saves are manual.** The pause ring's SAVE GAME writes the checkpoint. The
+  chapter transition does not autosave, so after finishing Chapter 1 the
+  on-disk save still points at the last manual checkpoint.
+- **A few guest functions are unimplemented.** They surface as
+  `port-discovery` log lines when an unusual code path reaches them. The
+  campaign run so far has hit none; when one appears, register it in
+  `port/toohuman_manifest.toml` with a byte-exact end address and rerun
+  `tools/install_runtime.sh` after rebuilding.
+- **Synchronous graphics pipeline creation can still hang** at the first
+  ambush shader set on some drivers. The launcher avoids it with
+  `--async_shader_compilation=true` and
+  `--vulkan_async_skip_incomplete_frames=true`, which stay on the command line
+  so a stale config cannot reintroduce the stall.
+- **Wayland screen capture is limited.** Under a Wayland session `scrot` sees
+  only the Xwayland root window, so captures can be black even while the game
+  presents normally; use a Wayland-aware capture tool there.
+- **Windows and other platforms** are untested.

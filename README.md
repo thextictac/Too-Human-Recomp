@@ -10,22 +10,35 @@ The goal is to bring Too Human to modern PCs as a native application, starting w
 
 ## Current status
 
-**Early development. The opening and first chamber are playable.**
+**In development. Chapter 1 is playable through to its ending cinematics,
+and the game transitions into Chapter 2.**
 
 | Component | Status |
 | --- | --- |
 | Static recompilation and code generation | Working |
 | Native Linux executable | Builds and launches |
-| Audio playback | Partial |
+| Audio playback | Working (SDL host output, mute flag for automation) |
 | Intro / attract video | Working |
 | Start screen | Working |
 | Character creation | Creates and reloads a local save |
-| Campaign startup | Reaches player control in the first chamber |
-| Character rendering | Textured class previews and first-chamber character verified |
-| Environment rendering | Partial |
+| Campaign | Chapter 1 playable to its ending cinematics; Chapter 2 reached |
+| Character rendering | Working, including story cinematic close-ups |
+| Environment rendering | Working through the tested Chapter 1 zones |
+| Performance | 60+ fps at 2x internal resolution on the development machine |
+| In-game settings | F4 overlay: keybinds, resolution scale, frame cap, save to config |
 | Windows and other platforms | Untested |
 
-The current Linux build plays the intro, opens the main menu, creates persistent characters, and reaches player control in the first campaign chamber. Rendering and performance in later areas still need validation.
+The Linux build plays the intro, opens the main menu, creates persistent
+characters, and carries a campaign from character creation through the
+Chapter 1 environments — the Hall of Heroes, the first ambush, the frozen
+World-Serpent exterior, the serpent vault — to the end-of-chapter cinematic
+chain and into the Chapter 2 opening. Saves resume from manual checkpoints.
+
+Known gaps: the chapter transition itself does not autosave (a manual save
+after the first Chapter 2 gameplay is needed to resume there), a handful of
+guest functions still surface as unimplemented during unusual paths, and
+non-Linux platforms are untested. See [PORT.md](PORT.md) for the full known
+issues list.
 
 ## Building from source
 
@@ -58,9 +71,35 @@ Replace the SDK path with your installation location. The Linux preset expects `
 
 These commands describe the intended workflow; a clean build on another machine has not yet been verified. See [PORT.md](PORT.md) and [DEVLOG.md](DEVLOG.md) for toolchain details, runtime options and troubleshooting. The existing `run_game.sh` is a development helper with machine-specific paths and needs adjustment before use elsewhere.
 
+## Playing and configuration
+
+Launch the build through the development helper:
+
+```bash
+./tools/launch.py            # normal play, audio on
+./tools/launch.py 0          # run until the window is closed
+./tools/launch.py --mute 0   # silent, for scripted or virtual-display runs
+```
+
+Settings are stored per profile in `<user_data_root>/toohuman.toml` and can be
+edited in-game: press **F4** while playing to open the settings overlay, change
+keybinds, resolution scale, the frame-rate cap or any other cvar, then choose
+**Save to config**. While the overlay is open the game releases mouse and
+keyboard control to it; closing it returns control to the game.
+
+Defaults for keyboard and mouse: **WASD** move, mouse aim with **right mouse
+held** (the game's hold-LT free-look), **LMB** fire, **Space** jump, **C**
+dodge, **X** battle cry, **Y** spider skill, **Q/E** shoulder buttons, **U**
+secondary fire, **I/J/K/L** right stick, **arrows** d-pad, **Tab** back,
+**Return** start. The full table is in [PORT.md](PORT.md).
+
+Input can be recorded and replayed for regression testing with
+`TOOHUMAN_INPUT_RECORD=<path>` and `TOOHUMAN_INPUT_REPLAY=<path>`; see
+[PORT.md](PORT.md) for the format.
+
 ## Project documentation
 
-- [PORT.md](PORT.md) — port architecture, build notes and runtime instructions.
+- [PORT.md](PORT.md) — port architecture, build notes, configuration and runtime instructions.
 - [DEVLOG.md](DEVLOG.md) — chronological development history, findings and unresolved bugs.
 - [FEASIBILITY.md](FEASIBILITY.md) — initial technical feasibility analysis.
 - [Recompilation manifest](port/toohuman_manifest.toml) — ReXGlue configuration and manually identified guest functions.

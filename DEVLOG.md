@@ -2359,3 +2359,37 @@ and a fresh cold boot per trial.
   after a full restart; settings tree navigation, field editing and Save all
   respond to real clicks; 0 crashes across repeated rebinds; ~100 swaps/s at
   2x; 0 `port-discovery` lines.
+
+## Session 59 — 2026-12-04 (Chapter 1 finale played through to Chapter 2 cinematics)
+
+- **Campaign breakthrough**: from the deep serpent-vault save the run walked
+  through the ornate serpent gate, which triggered the Hel confrontation
+  cinematic, the Silicon Knights / end-of-chapter reel, the tavern scene and
+  the Baldur sequence, then returned to a changed title background (the World
+  Tree). Continuing from that title ran the Chapter 2 opening cinematics
+  (Valkyries tavern, the tattooed warrior, the red-eyed construct, the
+  golem reveal, the crystalline vision) before returning to the title again.
+  This is the first time the port has carried the game across a chapter
+  boundary.
+- **Health through the transition**: 0 `port-discovery` lines, 0 crashes and
+  no stalls across roughly 40 minutes of cinematics; guest presentation held
+  90–120 swaps per 2 s at 2x. The heaviest story cinematics render correctly.
+- **The chapter transition does not autosave.** The on-disk save remained the
+  vault checkpoint (sha256 `46cd443d...`) throughout, so resuming still starts
+  in the vault hall rather than in Chapter 2. A pause-ring SAVE GAME is needed
+  after the first interactive Chapter 2 section before the new chapter is
+  resumable.
+- **Recorded run**: a second run was captured with
+  `TOOHUMAN_INPUT_RECORD=/tmp/kilo/th_record_ch2.txt` (about 14,000 polls by
+  the time it returned to the title) driving the boot, Continue Campaign and
+  the full cinematic skip chain with the virtual pad. It is a usable replay
+  artifact for the Chapter 1 ending sequence, though it ends at the title
+  rather than at saved gameplay.
+- **Screenshot note**: the main session is Wayland, so `scrot` on `:0` captures
+  a black root window even though the game window is mapped and presenting.
+  Verification on the real display therefore relies on the runtime log (audio
+  endpoint, swap rate, draw-scale sizing) rather than screen captures.
+- **Test profile vs. player profile**: all of today's progress lives in
+  `/tmp/kilo/toohuman-userdata-ch2` (`46cd443d...`). The checked-in default
+  profile under `Roms/Too Human/port/userdata` holds an older save
+  (`e1e2e67...`, 2026-12-03) and was deliberately left untouched.
