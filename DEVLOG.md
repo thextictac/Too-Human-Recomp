@@ -2219,3 +2219,28 @@ and a fresh cold boot per trial.
   doors.
 - **Verification run started** on the rebuilt binary (`launch-*` after
   03:50) to re-check the Valkyrie sequence with the new thunk registered.
+
+## Session 54 — 2026-12-04 (World Serpent exterior reached and saved)
+
+- **Route cleared**: from the post-ambush arena save, the run passed the
+  circular bulkhead, the red-tendril halls, the wrecked-ship corridor, the
+  rune gate, the giant-statue hall, the World-Serpent bridge, the frozen
+  ruins with spider husks, and the serpent gateway into the **frozen exterior
+  hall** (statue, ice, arches, snowy mountain vista). This is the first time
+  the port has been played past the statue hall into the serpent exterior.
+- **New manual checkpoint**: SAVE GAME at 02:44:47 play time wrote a fresh
+  6144-byte save at 05:05:03, backed up to
+  `/tmp/kilo/toohuman-userdata-serpent-save` (sha256 to be recorded below).
+  The save reload path was already verified in Session 50.
+- **Stability**: the entire traversal held ~75–118 guest swaps/s at 2× with
+  0 `port-discovery` calls and no presentation stalls. The
+  `vulkan_async_skip_incomplete_frames=true` + async-shader pairing from
+  Session 52 has now survived multiple combat waves, several Valkyrie deaths
+  and revives, and a zone transition.
+- **Combat notes**: the post-ambush arena is a survival fight; the pack will
+  revive-loop Baldur if fought statically. Sprinting through the lit gates and
+  dodging past the elites is more effective than clearing every wave. The
+  frozen serpent hall contains no enemies so far.
+- **Next**: explore the frozen exterior route (arches to the right of the
+  statue lead onto the mountain vista), find the next scripted encounter, and
+  verify the save reloads into this hall.
