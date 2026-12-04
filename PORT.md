@@ -53,21 +53,25 @@ That option decodes the track with FFmpeg or GStreamer, caches it under
 
 | Input | Xbox 360 action |
 | --- | --- |
-| Enter or Space | A, confirm or jump |
-| Escape or Backspace | B, back or roll |
+| Space | A, jump or confirm |
+| C | B, dodge or skip |
+| X and Y | X and Y, battle cry and spider |
 | Arrow keys | D-pad |
 | W, A, S, D | Left stick, movement |
-| Mouse movement or I, J, K, L | Right stick, directional melee and ranged aim |
-| Left mouse or O | Right trigger, primary fire |
-| Right mouse or U | Left trigger, secondary fire |
-| Q and E | Left and right bumpers, camera and Ruiner |
-| R or middle mouse, F | Right and left stick clicks |
-| X and Y | X and Y, battle cry and spider |
-| P and Tab | Start and Back, pause and equipment |
+| V | Left stick click |
+| I, J, K, L (or hold right mouse + mouse) | Right stick, melee and ranged direction |
+| R or middle mouse | Right stick click, reload |
+| Left mouse or O | Right trigger, primary ranged fire |
+| U | Left trigger, secondary fire |
+| Q and E | Left and right bumpers, equipment and menus |
+| Return | Start, pause |
+| Tab | Back, skip cinematic |
 
-Mouse movement maps to the game's right stick. Hold **Q** and move the mouse
-for the game's free-look camera. Add SDK flags after the duration to override
-bindings or sensitivity, for example `./run_game_reliable.sh 0 --mnk_mouse=false`.
+Mouse movement feeds the game's right stick only while **right mouse is held**,
+matching the game's hold-LT free-look camera. Releasing right mouse taps LT,
+which re-centers the camera behind Baldur. Add SDK flags after the duration to
+override bindings or sensitivity, for example
+`./run_game_reliable.sh 0 --mnk_mouse=false`.
 The controller actions follow the [original game manual](https://manuals.plus/m/234cec307f42970d5528f8159c4b7aa6a2a599344de294d79953a9d636c512f1.pdf#page=7).
 
 On a fresh profile, choose **Start Campaign** and wait for save-device
@@ -87,11 +91,25 @@ Explicit game flags after the duration override these defaults.
 Add `--log_noisy=true` after the duration to record the kernel import and
 GPU write-pointer traces during debugging.
 
-For scripted input, set `TOOHUMAN_INPUT_FILE` to a file containing five hex
-values `buttons lx ly rx ry` and optionally two trigger bytes `lt rt`. For
-example, `1000 0 0 0 0` presses A. Replace the file atomically when changing
-state during a run. `TOOHUMAN_AUTO_ADVANCE=1` sends three A presses after boot
-verification when no file is supplied. Normal launches use live input.
+For scripted input, set `TOOHUMAN_INPUT_FILE` to a file containing seven hex
+values `buttons lx ly rx ry lt rt`; omitted trailing values read as zero. For
+example, `1000 0 0 0 0 0 0` presses A. Replace the file atomically when
+changing state during a run. The pad is exposed as user 0 only, which the
+title needs to show save-device selection and Continue Campaign.
+`TOOHUMAN_AUTO_ADVANCE=1` sends three A presses after boot verification when no
+file is supplied. Normal launches use live input.
+
+To record a session, set `TOOHUMAN_INPUT_RECORD=<path>`; every polled pad state
+is written as `buttons lx ly rx ry lt rt` in hex, one line per poll. Replay it
+with `TOOHUMAN_INPUT_REPLAY=<path>`, which feeds those states back in the same
+order and falls back to `TOOHUMAN_INPUT_FILE` when the recording ends. This
+works for both the virtual-pad and live keyboard/mouse paths and is deterministic
+for a fixed boot timing.
+
+Add `--resolution_scale=2` after the duration for a 2× internal render
+resolution (the 720p guest image is drawn at 2560x1440 and downsampled). Higher
+values up to 8 are allowed by the SDK but cost more GPU time; 2× was verified
+in the hall, menus, and combat at roughly 100–115 guest swaps per second.
 
 ## Build layout
 
