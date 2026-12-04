@@ -2021,3 +2021,47 @@ and a fresh cold boot per trial.
 - **Open items**: replay from the hall checkpoint through the first ambush,
   verify autosave/Continue after a fresh campaign, then test
   `--resolution_scale=2` and implement the mnk camera/attack remap.
+
+## Session 48 — 2026-12-03 (first ambush, synchronous pipeline freeze, async fix)
+
+- **Control experiment (checkpoint → first ambush)**: restored the verified
+  checkpoint backup, loaded Continue Campaign, and walked the Hall of Heroes
+  into the first ambush arena. Movement is camera-relative and **forward is
+  `ly=+0x6000`**; negative `ly` backs into the rear wall. A/D-pad and the
+  virtual pad buttons all reached gameplay (A melee, right-stick attacks).
+- **Symptom**: at the ambush the guest stopped presenting at 20:39:01. The
+  render thread had just logged four new pipeline pairs
+  (`VS 973ABD83B46CBE09` with `PS 41B3799149A9A761`, `AE53B3DBA1023CD9`,
+  `6A7516B94EAEAE0C`, `B6FC43C0F09A0BDC`) and then entered
+  `vkCreateGraphicsPipelines` synchronously. Kernel/GPU MMIO logging continued
+  for another 60 s, but there were no more `VdSwap` packets, so the launcher's
+  presentation watchdog killed the run (`Guest has stopped presenting frames`).
+  No guest fault and no `port-discovery` unregistered call was logged.
+- **Fix/experiment**: reran with `--async_shader_compilation=true` (appended
+  after the launcher's default; command-line flags are last-wins). The same
+  checkpoint and route then presented ~90-110 VdSwap packets per 2 s through
+  the ambush, combat, the scripted spider grab, the fissure crossing, and
+  several follow-up fights. Zero "Skipping Vulkan frame presentation" warnings.
+  The screenshots include `/tmp/kilo/async_combat1.png`,
+  `/tmp/kilo/async_cut2.png`, `/tmp/kilo/async_cut3.png`, and
+  `/tmp/kilo/async_fight3.png`.
+- **Decision**: `tools/launch.py` now passes `--async_shader_compilation=true`
+  by default. It had been forced off only to avoid placeholder-frame
+  presentation during the old black-screen investigation; the guest now issues
+  real VdSwap packets and presents continuously, so that workaround is no
+  longer needed. Explicit `--async_shader_compilation=false` after `--` still
+  overrides it for cache-warming/debug runs.
+- **Navigation notes for future runs**: the pause ring is radial; the D-pad
+  (not the analog stick) changes selection. `QUIT GAME` opens a `SAVE & QUIT`
+  prompt — cancel it when the checkpoint should not be overwritten, because
+  loading a checkpoint rewrites the save immediately. The chase camera makes
+  long stick holds overshoot; short (0.5-1.5 s) bursts with screenshots are
+  more reliable. The first ambush arena's far exit is reached via the wide
+  floor and the bright causeway, not the narrow left ledge.
+- **Open items**: the exit walk from the ambush arena was still in progress
+  when the session ended (the zone transition was not captured). Next: finish
+  that traversal, verify the next checkpoint/autosave, then test
+  `--resolution_scale=2` and implement the mnk camera/attack remap. The
+  synchronous pipeline hang itself remains undiagnosed at the driver level; a
+  gdb-parent run with SIGINT on the stuck render thread is the follow-up if
+  async is ever reverted.

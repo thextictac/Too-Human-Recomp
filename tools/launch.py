@@ -344,7 +344,11 @@ def main():
         "--gpu_plugin=xenos",
         "--protect_zero=false",
         "--vulkan_async_skip_incomplete_frames=false",
-        "--async_shader_compilation=false",
+        # Synchronous pipeline creation froze the render thread for over a
+        # minute at the first ambush (new VS/PS pair in w01). Async creation
+        # keeps the guest presenting ~100 VdSwaps/s through the same area with
+        # no skipped-frame warnings, so it is the default now.
+        "--async_shader_compilation=true",
         "--clear_memory_page_state=false",
         "--gpu_allow_invalid_fetch_constants=true",
         "--mnk_mode=true",
