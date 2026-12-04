@@ -190,6 +190,10 @@ end = 0x823E3418
 # boundary is instruction-exact from the gdb dump.
 [entrypoint.functions."0x823E3430"]
 end = 0x823E3438
+# r3 adjustor thunk reached in the deep World-Serpent vault (06:56 run).
+# Bytes: addi r3,r3,-8; b 0x825D8964. The next thunk begins at +8.
+[entrypoint.functions."0x826158E8"]
+end = 0x826158F0
 [entrypoint.functions."0x823E45B8"]
 end = 0x823E45C4
 [entrypoint.functions."0x823E5128"]
