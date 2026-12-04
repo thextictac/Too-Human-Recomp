@@ -2266,3 +2266,27 @@ and a fresh cold boot per trial.
 - **Remaining**: continue from the frozen plaza up the next stairway
   (w01_11 HoH boss / later zones), find the next scripted encounter, and
   verify the plaza save reloads.
+
+## Session 56 — 2026-12-04 (deep serpent vault, final checkpoint chain)
+
+- **Reached**: from the frozen plaza save, the run crossed the serpent-head
+  gate, the tendril chamber, the Odin statue hall (great stairway and ledge),
+  the serpent throat, the frozen plaza's outer stairway, the crashed red-hull
+  arena, and the ornate serpent-head door hall. Play time 4:18. This is the
+  deepest progression so far (the `w01_10`/`w01_11` end rooms).
+- **Checkpoints created this session**: frozen exterior 05:05, frozen plaza
+  05:52, and deep serpent vault 06:38:55 (all 6144-byte saves). Backups:
+  `/tmp/kilo/toohuman-userdata-serpent-save`,
+  `/tmp/kilo/toohuman-userdata-frozen-plaza`,
+  `/tmp/kilo/toohuman-userdata-serpent-vault` (sha256
+  `46cd443d...`).
+- **Stability**: ~87–118 swaps/s at 2×, no presentation stalls this run,
+  multiple Valkyrie death/revive cycles handled. Two dispatch misses:
+  `0x826158E8` (8-byte `addi r3,r3,-8; b 0x825D8964` adjustor, now
+  registered with `end=0x826158F0`) and the known null slot.
+- **Nav tooling**: `tools/auto_navigate.py` steered across the frozen plaza;
+  the serpent-head door pedestal is not interactive, and the metal stair
+  structures under the statue are visually ambiguous with the virtual pad.
+  Manual free-look plus short bursts remains the reliable method.
+- **Next**: continue from the ornate serpent-head hall into the remaining
+  `w01_11` boss room, then verify the vault save reloads to this hall.
