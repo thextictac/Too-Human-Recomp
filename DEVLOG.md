@@ -2164,3 +2164,32 @@ and a fresh cold boot per trial.
   arena-exit cinematic; the remaining work is continued traversal. Manual
   free-look camera + WASD remains awkward for blind scripted navigation, so
   further campaign passes are best done interactively or with recorded input.
+
+## Session 52 — 2026-12-04 (second render stall, scale/frame-skip isolation)
+
+- **Second stall**: after clearing the post-ambush arena and walking back into
+  the statue hall, the guest stopped issuing `VdSwap` again. Unlike Session
+  48, there were **no** new `Creating graphics pipeline` lines. GPU interrupt
+  dispatch kept ticking every ~10 s and MMIO/XNOTIFY traffic continued, but
+  the render thread never presented again; the 60 s watchdog killed the run
+  (`launch-hnxysmjh`, last swap 02:33:49, kill 02:34:49).
+- **Isolation runs**, same save and same scripted route:
+  - 1× + async shaders: passed the stall point, cleared combat, reached the
+    exit, 103–118 swaps/s, `launch-fekqeu9o`.
+  - 2× + async shaders + `--vulkan_async_skip_incomplete_frames=false`
+    (the old launcher default): froze again at the same spot.
+  - 2× + async shaders + `--vulkan_async_skip_incomplete_frames=true`:
+    survived the identical sequence at 108–112 swaps/s, `launch-89kn2f_y`.
+- **Cause/fix**: async pipeline creation can leave a frame drawn with a
+  placeholder pipeline. With frame skipping disabled those frames were
+  presented; presenting a placeholder-pipeline frame is what stalled the
+  driver. `tools/launch.py` now sets
+  `--vulkan_async_skip_incomplete_frames=true` alongside
+  `--async_shader_compilation=true` (commit 9ed86ce). The runtime logs
+  "Skipping Vulkan frame presentation due to async placeholder draw usage"
+  at most once, so this can be confirmed if visual hitches appear.
+- **Notes**: the 1× run's save was rewritten at 02:48 by the game while
+  loading; the arena checkpoint at
+  `/tmp/kilo/toohuman-userdata-arena-save2` (sha256 `d0e53780...`) is the
+  current post-ambush state. 2× is visually much sharper and remains the
+  target default; 1× is the fallback if another scale-specific stall appears.
