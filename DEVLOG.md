@@ -2193,3 +2193,29 @@ and a fresh cold boot per trial.
   `/tmp/kilo/toohuman-userdata-arena-save2` (sha256 `d0e53780...`) is the
   current post-ambush state. 2× is visually much sharper and remains the
   target default; 1× is the fallback if another scale-specific stall appears.
+
+## Session 53 — 2026-12-04 (post-ambush arena exploration, nav tooling)
+
+- **Arena exit state**: the post-ambush red-tendril arena has a circular
+  bulkhead door with a glowing green porthole at the far wall. Walking to it
+  and pressing A did not open it; the pack (gold elites, goblins, spider
+  mechs) repeatedly downs Baldur, and the Valkyrie resurrection drops him back
+  near the entrance. A fresh manual SAVE GAME at 03:49:06 captured this state
+  (6144-byte save, backed up to `/tmp/kilo/toohuman-userdata-s2b-save`).
+- **Zones still unseen**: the save sits in the arena after the statue hall;
+  the next zone (`w01_05`/`w01_06`) has not been reached. This is the first
+  run to survive the arena long enough to save past the ambush.
+- **New dispatch target**: `0x823E3430` (8-byte `addi r3,r3,0x7C; b ...`
+  adjustor thunk) fired during the Valkyrie death/respawn sequence. Bytes were
+  dumped with the codegen binary under gdb; registered with `end=0x823E3438`
+  (the next thunk starts there). Manifest now has 96 functions; codegen wrote
+  6 files and the port rebuilt.
+- **Tooling**: added `tools/auto_navigate.py`, a diagnostic closed-loop
+  virtual-pad driver. It screenshots the Xvfb display, finds the widest bright
+  doorway blob (excluding HUD/foreground), steers toward it, and backs out
+  after repeated identical frames. It is not part of the game and writes only
+  `TOOHUMAN_INPUT_FILE`. First live run moved Baldur across the arena but
+  could not solve the sealed bulkhead; it is useful for traversal, not puzzle
+  doors.
+- **Verification run started** on the rebuilt binary (`launch-*` after
+  03:50) to re-check the Valkyrie sequence with the new thunk registered.
