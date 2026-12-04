@@ -2393,3 +2393,18 @@ and a fresh cold boot per trial.
   `/tmp/kilo/toohuman-userdata-ch2` (`46cd443d...`). The checked-in default
   profile under `Roms/Too Human/port/userdata` holds an older save
   (`e1e2e67...`, 2026-12-03) and was deliberately left untouched.
+
+## Session 60 — 2026-12-04 (durable checkpoints and recordings)
+
+- **Progress moved out of `/tmp`.** The manual checkpoints and input recordings
+  were only in `/tmp/kilo`, which is wiped on reboot. Eight distinct saves
+  (deduplicated by savegame hash) are now in `checkpoints/` and three input
+  recordings in `recordings/`, both with indexes in the repository.
+- **Added `tools/restore_checkpoint.sh`**: copies a checkpoint into the
+  launcher's user-data root (or an explicit destination), replacing an existing
+  profile only when it already contains a Too Human save. A destination without
+  one is refused so an unrelated directory cannot be overwritten by mistake.
+- **Repaired two recordings** whose final line was truncated mid-write when the
+  capture process stopped; replay now always ends on a complete poll.
+- Checkpoints referenced above in Sessions 49–59 have a stable home now, so
+  resuming the campaign no longer depends on `/tmp` surviving.

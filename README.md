@@ -95,7 +95,10 @@ secondary fire, **I/J/K/L** right stick, **arrows** d-pad, **Tab** back,
 
 Input can be recorded and replayed for regression testing with
 `TOOHUMAN_INPUT_RECORD=<path>` and `TOOHUMAN_INPUT_REPLAY=<path>`; see
-[PORT.md](PORT.md) for the format.
+[PORT.md](PORT.md) for the format. Ready-made campaign checkpoints and input
+recordings are kept in [checkpoints/](checkpoints/) and
+[recordings/](recordings/), each with an index; restore a checkpoint with
+`./tools/restore_checkpoint.sh <name>`.
 
 ## Project documentation
 

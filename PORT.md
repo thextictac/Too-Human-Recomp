@@ -200,3 +200,18 @@ rendering, and character-flow issues.
   only the Xwayland root window, so captures can be black even while the game
   presents normally; use a Wayland-aware capture tool there.
 - **Windows and other platforms** are untested.
+
+## Test fixtures
+
+[checkpoints/](checkpoints/) holds eight manual campaign saves spanning the
+Hall of Heroes through the deep serpent vault, each a complete user-data root.
+`tools/restore_checkpoint.sh <name> [destination]` restores one; it replaces the
+destination only when that already looks like a Too Human profile, and the
+default destination is the launcher's `port/userdata`.
+
+[recordings/](recordings/) holds deterministic input recordings for boot, menu
+and campaign regression runs. Replay with
+`TOOHUMAN_INPUT_REPLAY=recordings/<file> ./tools/launch.py --mute 0`, using the
+same user data root the recording was captured against.
+
+Both hold only save/input state, never original game content.
