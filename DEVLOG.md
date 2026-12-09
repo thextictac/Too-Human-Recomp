@@ -2902,3 +2902,9 @@ artifact is the profile snapshot at
 `/home/nick/.local/share/kilo/toohuman-cyberspace-push-20261209`. Reload restores the
 Fissure entrance per the save limitation, so replay to cyberspace, then use steps 2–6.
 Never confirm QUIT GAME / SAVE & QUIT while the pawn may be wedged.
+
+Local full-walkthrough references (downloaded 2026-12-09, in-repo so they work
+offline): `docs/reference/too-human-walkthrough-retro-game.md` (Retro Game
+Walkthroughs / Black8704 — complete A→Z, Hall of Heroes → Endgame) and
+`docs/reference/too-human-walkthrough-portforward.md` (PortForward, concise, all
+five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
