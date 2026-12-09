@@ -2861,3 +2861,44 @@ and a fresh cold boot per trial.
   Fissure → well → cyberspace, then test the exit hypotheses (walk through the
   beast-gate centre with the plate lit; hunt an exit light/prompt; re-approach the
   well). The background playtest process was stopped for shutdown.
+
+## Resume walkthrough — Hall of Heroes cyberspace well #1 (prepared 2026-12-09)
+
+Sources: PortForward *Hall of Heroes* + *World Serpent*, Retro Game Walkthroughs
+(Black8704), PCWorld review, Too Human Fandom "Arenas/Secret Areas". This is **well
+#1** of the Hall of Heroes — "top of a steep set of stairs after the Troll; you learn
+the Push ability." (The "odd-looking stone / turn the rock" puzzle is **well #2**, a
+different, later well.)
+
+Intended loop, in order:
+1. **Real world → cyberspace.** At the top of the stairs after Skullhammer, the
+   glowing well; **A** to enter. (Done this run; spawn `~(19015,21317,3769)`.)
+2. **Grant Push.** Run to the tall **golden Tree-of-Life obelisk** (leaning, west edge
+   of the clearing) and **A** → `GAME_F_PUSH_POWER_ACTIVE` + "NORN Novice" achievement.
+3. **Open the big door.** PCWorld: "step on a glowing stone circle and pull a trigger
+   to open a door." Stand **centred on the big concentric stone circle** in front of
+   the beast-head gate, **face the gate**, and **hold RT** (push). The rings light blue
+   / sky clears = push fired; the cyberspace big door opens (and the real-world door
+   behind Skullhammer opens). The push is aimed in Balder's *facing* direction — if the
+   gate stays sealed, walk one step toward it to face it, re-centre on the circle, and
+   press RT again (a clean press shows the arm-thrust push stance). Verify the gate
+   actually opens this time (earlier attempts lit the rings but never confirmed the
+   door swung/passed).
+4. **Loot behind the open door.** Walk through the opened big door to the obelisk
+   behind it: **Willful Mattock of Vengeance** (Dmg 26, Val 130), **Agression
+   Impedance Node**, assorted **Runes**.
+5. **Exit cyberspace = "walk into the light."** PortForward *World Serpent*: "Now walk
+   into the light, and you will appear back outside." A vertical **beam of light** is
+   the exit — walk into it to return to the real Fissure. (`A` at the mossy stone well
+   only makes Balder jump; the light, not a button, is the way out, and it likely only
+   activates once the door/loot objective is done.)
+6. **Real world → next area.** Go through the now-open big door behind Skullhammer →
+   outside onto a **snowy bridge** (`w01_05` canal) → Gut Rip + Goblin mob → continue
+   the campaign.
+
+Save note: in-cyberspace pause-ring **Save Game is unavailable** (the harness `save`
+action reports "could not find Save Game on the pause ring"); the durable resume
+artifact is the profile snapshot at
+`/home/nick/.local/share/kilo/toohuman-cyberspace-push-20261209`. Reload restores the
+Fissure entrance per the save limitation, so replay to cyberspace, then use steps 2–6.
+Never confirm QUIT GAME / SAVE & QUIT while the pawn may be wedged.
