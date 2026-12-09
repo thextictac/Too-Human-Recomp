@@ -87,11 +87,11 @@ keybinds, resolution scale, the frame-rate cap or any other cvar, then choose
 **Save to config**. While the overlay is open the game releases mouse and
 keyboard control to it; closing it returns control to the game.
 
-Defaults for keyboard and mouse: **WASD** move, mouse aim with **right mouse
-held** (the game's hold-LT free-look), **LMB** fire, **Space** jump, **C**
-dodge, **X** battle cry, **Y** spider skill, **Q/E** shoulder buttons, **U**
-secondary fire, **I/J/K/L** right stick, **arrows** d-pad, **Tab** back,
-**Return** start. The full table is in [PORT.md](PORT.md).
+Move with **WASD**, jump with **Space**, and dodge with **Shift**. Move the
+mouse to look around and press **F** to melee in that direction. **Left/right
+mouse** fire primary/secondary. **Middle mouse** recenters, **R** reloads,
+**Esc** pauses, and **Tab** opens equipment.
+See the full binding list in [PORT.md](PORT.md#keyboard-and-mouse).
 
 Input can be recorded and replayed for regression testing with
 `TOOHUMAN_INPUT_RECORD=<path>` and `TOOHUMAN_INPUT_REPLAY=<path>`; see

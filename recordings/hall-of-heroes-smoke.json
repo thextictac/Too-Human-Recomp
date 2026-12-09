@@ -1,0 +1,15 @@
+{
+  "version": 1,
+  "checkpoint": "01-hall-of-heroes-checkpoint",
+  "steps": [
+    {"delay_before": 30.7, "polls": 20, "buttons": ["start"]},
+    {"delay_before": 15, "polls": 20, "buttons": ["start"]},
+    {"expect_log": "ShowDeviceSelectorUI chose", "timeout": 12},
+    {"delay_before": 10, "polls": 20, "buttons": ["a"]},
+    {"wait": 26},
+    {"polls": 180, "ly": 24576},
+    {"wait": 2},
+    {"polls": 30, "ry": 24576},
+    {"wait": 1}
+  ]
+}

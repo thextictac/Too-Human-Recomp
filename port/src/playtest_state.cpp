@@ -1,0 +1,435 @@
+#include "toohuman_pch.h"
+
+#include <array>
+#include <bit>
+#include <chrono>
+#include <cmath>
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <mutex>
+#include <string>
+#include <string_view>
+#include <vector>
+
+#include <fmt/format.h>
+
+DECLARE_REX_FUNC(sub_82A45CF0);
+DECLARE_REX_FUNC(sub_825DFDB8);
+
+namespace {
+
+// Retail XEX layout. The local-controller array and both damage switches are
+// the ones used by the game's godmode/godmodeoff handlers at 8249A698/8249A750.
+constexpr uint32_t kGameEngine = 0x833332e0;
+constexpr uint32_t kLocalControllers = 0x334;
+constexpr uint32_t kLocalControllerCount = 0x338;
+constexpr uint32_t kControllerPawn = 0x7b0;
+constexpr uint32_t kBalderControllerVTable = 0x821f1e08;
+constexpr uint32_t kBalderPawnVTable = 0x821ed530;
+constexpr uint32_t kPosition = 0x26c;
+constexpr uint32_t kHealth = 0x840;
+constexpr uint32_t kMaxHealth = 0x880;
+constexpr uint32_t kCanTakeDamage = 0x884;
+constexpr uint32_t kSecondaryDamageSwitch = 0xc64;
+constexpr uint32_t kCharacterData = 0x17d0;
+constexpr uint32_t kCheckpointMap = 0x48;
+constexpr uint32_t kStoryFlags = 0x210;
+constexpr uint32_t kCheckpointFlags = 0x248;
+constexpr uint32_t kFlagRegistry = 0x83384c78;
+
+struct NamedFlag {
+  uint32_t id;
+  std::string_view name;
+};
+
+using FlagGroup = std::vector<NamedFlag>;
+
+bool IsGameHeapAddress(uint32_t address, uint32_t bytes = 4) {
+  return address >= 0x10000 && address <= 0x70000000 - bytes && (address & 3) == 0;
+}
+
+uint32_t LocalPawn(uint8_t* base) {
+  const auto engine = REX_LOAD_U32(kGameEngine);
+  if (!IsGameHeapAddress(engine, kLocalControllerCount + 4) ||
+      REX_LOAD_U32(engine + kLocalControllerCount) != 1) {
+    return 0;
+  }
+  const auto controllers = REX_LOAD_U32(engine + kLocalControllers);
+  if (!IsGameHeapAddress(controllers)) {
+    return 0;
+  }
+  const auto controller = REX_LOAD_U32(controllers);
+  if (!IsGameHeapAddress(controller, kControllerPawn + 4) ||
+      REX_LOAD_U32(controller) != kBalderControllerVTable) {
+    return 0;
+  }
+  const auto pawn = REX_LOAD_U32(controller + kControllerPawn);
+  if (!IsGameHeapAddress(pawn, kCharacterData + 4) ||
+      REX_LOAD_U32(pawn) != kBalderPawnVTable) {
+    return 0;
+  }
+  return pawn;
+}
+
+std::string CheckpointMap(uint8_t* base, uint32_t character) {
+  if (!character) {
+    return {};
+  }
+  const auto name = REX_LOAD_U32(character + kCheckpointMap);
+  const auto length = REX_LOAD_U32(character + kCheckpointMap + 4);
+  if (length < 2 || length > 96 || !IsGameHeapAddress(name, length * 2) ||
+      REX_LOAD_U16(name + (length - 1) * 2) != 0) {
+    return {};
+  }
+  std::string result;
+  result.reserve(length - 1);
+  for (uint32_t i = 0; i + 1 < length; ++i) {
+    const auto c = REX_LOAD_U16(name + i * 2);
+    if (!(c >= 'a' && c <= 'z') && !(c >= 'A' && c <= 'Z') &&
+        !(c >= '0' && c <= '9') && c != '_' && c != '-') {
+      return {};
+    }
+    result.push_back(static_cast<char>(c));
+  }
+  return result;
+}
+
+std::string_view ImageName(const uint8_t* base, uint32_t address) {
+  constexpr uint32_t kImageTextStart = 0x82330000;
+  if (address < 0x82000000 || address > kImageTextStart - 96) {
+    return {};
+  }
+  const auto name = std::string_view(reinterpret_cast<const char*>(base + address), 96);
+  const auto end = name.find('\0');
+  if (end == name.npos) {
+    return {};
+  }
+  return name.substr(0, end);
+}
+
+void LoadFlagNames(uint8_t* base, FlagGroup& game, FlagGroup& checkpoints) {
+  // Native lookups walk a list of descriptor records with category, name and
+  // bit index. Only use canonical names from the read-only image strings.
+  auto entry = REX_LOAD_U32(kFlagRegistry);
+  for (size_t i = 0; entry >= 0x83319000 && entry <= 0x8345ffec && (entry & 3) == 0 && i < 1024; ++i) {
+    const auto category = ImageName(base, REX_LOAD_U32(entry + 8));
+    const auto name = ImageName(base, REX_LOAD_U32(entry + 12));
+    const auto id = REX_LOAD_U32(entry + 16);
+    if (category == "GameFlag" && name.starts_with("GAME_F_") && id != 0) {
+      game.push_back({id, name});
+    } else if (category == "CheckPointFlag" && name.starts_with("CHK_")) {
+      checkpoints.push_back({id, name});
+    }
+    entry = REX_LOAD_U32(entry);
+  }
+}
+
+void DumpBlock(uint8_t* base, std::ofstream& f, std::string_view tag, uint32_t addr, uint32_t len) {
+  if (!IsGameHeapAddress(addr, len)) {
+    return;
+  }
+  f << tag << " @ " << fmt::format("{:08x}", addr) << "\n";
+  for (uint32_t i = 0; i < len; i += 4) {
+    f << fmt::format("{:08x} {:08x}\n", addr + i, REX_LOAD_U32(addr + i));
+  }
+}
+
+// Resolve one candidate pointer-array into compact actor lines (vtable,
+// position, health) so enemy actors can be identified from a live dump.
+void DumpActorList(uint8_t* base, std::ofstream& f, std::string_view tag, uint32_t list_addr, uint32_t count) {
+  if (!IsGameHeapAddress(list_addr, count * 4)) {
+    return;
+  }
+  f << "LIST " << tag << " @ " << fmt::format("{:08x}", list_addr) << "\n";
+  for (uint32_t i = 0; i < count; ++i) {
+    const auto ptr = REX_LOAD_U32(list_addr + i * 4);
+    if (!IsGameHeapAddress(ptr, 0x900)) {
+      continue;
+    }
+    const auto vt = REX_LOAD_U32(ptr);
+    const auto fx = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition));
+    const auto fy = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 4));
+    const auto fz = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 8));
+    const auto hp = REX_LOAD_U32(ptr + kHealth);
+    const auto maxhp = REX_LOAD_U32(ptr + kMaxHealth);
+    f << "ACTOR " << tag << "[" << i << "] ptr=" << fmt::format("{:08x}", ptr)
+      << " vt=" << fmt::format("{:08x}", vt)
+      << " pos=(" << fmt::format("{:.1f},{:.1f},{:.1f}", fx, fy, fz) << ")"
+      << " hp=" << hp << " max=" << maxhp << "\n";
+  }
+}
+
+// Serialize the live actor list (engine+0x12c) as JSON for telemetry. Only
+// entries whose first word is an image vtable are real actors; the array holds
+// the player, friendlies, and enemies with world position and health.
+std::string ActorsJson(uint8_t* base, uint32_t player_pawn) {
+  const auto engine = REX_LOAD_U32(kGameEngine);
+  if (!IsGameHeapAddress(engine, 0x130)) {
+    return "[]";
+  }
+  const auto list = REX_LOAD_U32(engine + 0x12c);
+  if (!IsGameHeapAddress(list, 4)) {
+    return "[]";
+  }
+  std::string out = "[";
+  int count = 0;
+  for (uint32_t i = 0; i < 256 && count < 64; ++i) {
+    const auto ptr = REX_LOAD_U32(list + i * 4);
+    if (!IsGameHeapAddress(ptr, 0x900)) {
+      continue;
+    }
+    const auto vt = REX_LOAD_U32(ptr);
+    if (vt < 0x82000000 || vt >= 0x82330000) {
+      continue;
+    }
+    const auto fx = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition));
+    const auto fy = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 4));
+    const auto fz = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 8));
+    const auto hp = std::bit_cast<int32_t>(REX_LOAD_U32(ptr + kHealth));
+    const auto maxhp = std::bit_cast<int32_t>(REX_LOAD_U32(ptr + kMaxHealth));
+    // Real pawns have a finite in-world position and a sane health pair; the
+    // list also holds non-pawn objects whose +0x840 is unrelated data.
+    if (!std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) ||
+        std::fabs(fx) > 1e7f || std::fabs(fy) > 1e7f || std::fabs(fz) > 1e7f) {
+      continue;
+    }
+    if (maxhp <= 0 || maxhp > 0x100000 || hp < 0 || hp > maxhp) {
+      continue;
+    }
+    if (count > 0) {
+      out += ",";
+    }
+    out += fmt::format("{{\"x\":{},\"y\":{},\"z\":{},\"hp\":{},\"max\":{},\"vt\":{},"
+                       "\"player\":{}}}",
+                       fx, fy, fz, hp, maxhp, vt, ptr == player_pawn);
+    ++count;
+  }
+  out += "]";
+  return out;
+}
+
+// One-shot structure dump used to locate the actor/pawn list for enemy
+// telemetry. Writes <state>.dump; enabled only via TOOHUMAN_PLAYTEST_DUMP=1.
+void DumpDiagnostics(uint8_t* base, const std::filesystem::path& state_path) {
+  auto path = state_path;
+  path += ".dump";
+  std::ofstream f(path.string(), std::ios::binary);
+  if (!f) {
+    return;
+  }
+  const auto engine = REX_LOAD_U32(kGameEngine);
+  if (!IsGameHeapAddress(engine, 0x800)) {
+    f << "engine invalid: " << fmt::format("{:08x}", engine) << "\n";
+    return;
+  }
+  DumpBlock(base, f, "ENGINE", engine, 0x800);
+  for (uint32_t off = 0; off < 0x400; off += 4) {
+    const auto p = REX_LOAD_U32(engine + off);
+    if (IsGameHeapAddress(p, 0x80)) {
+      DumpBlock(base, f, fmt::format("ENG+{:x}", off), p, 0x200);
+    }
+  }
+  if (IsGameHeapAddress(engine + kLocalControllers, 8)) {
+    const auto controllers = REX_LOAD_U32(engine + kLocalControllers);
+    if (IsGameHeapAddress(controllers, 0x80)) {
+      DumpBlock(base, f, "CONTROLLERS", controllers, 0x80);
+      for (uint32_t i = 0; i < 8; ++i) {
+        const auto ctrl = REX_LOAD_U32(controllers + i * 4);
+        if (IsGameHeapAddress(ctrl, 0xA00)) {
+          DumpBlock(base, f, fmt::format("CTRL[{}]", i), ctrl, 0xA00);
+          const auto pawn = REX_LOAD_U32(ctrl + kControllerPawn);
+          if (IsGameHeapAddress(pawn, 0x1900)) {
+            DumpBlock(base, f, fmt::format("PAWN[{}]", i), pawn, 0x1900);
+          }
+        }
+      }
+    }
+  }
+  DumpActorList(base, f, "ENG88", REX_LOAD_U32(engine + 0x88), 128);
+  DumpActorList(base, f, "ENG174", REX_LOAD_U32(engine + 0x174), 128);
+  DumpActorList(base, f, "ENG12c", REX_LOAD_U32(engine + 0x12c), 64);
+  DumpActorList(base, f, "ENG15c", REX_LOAD_U32(engine + 0x15c), 64);
+}
+
+std::string ActiveFlags(uint8_t* base, uint32_t character, uint32_t offset, const FlagGroup& names) {
+  if (!character || names.empty()) {
+    return "null";
+  }
+  const auto words = REX_LOAD_U32(character + offset);
+  const auto count = REX_LOAD_U32(character + offset + 4);
+  if (count == 0 || count > 32 || !IsGameHeapAddress(words, count * 4)) {
+    return "null";
+  }
+  std::array<uint32_t, 32> values{};
+  for (uint32_t index = 0; index < count; ++index) {
+    values[index] = REX_LOAD_U32(words + index * 4);
+  }
+  std::string json = "[";
+  for (const auto& flag : names) {
+    if (flag.id / 32 < count && (values[flag.id / 32] & (1u << (flag.id % 32))) &&
+        flag.name.find_first_not_of("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_") ==
+            std::string_view::npos) {
+      if (json.size() > 1) {
+        json += ',';
+      }
+      json += fmt::format("\"{}\"", flag.name);
+    }
+  }
+  json += ']';
+  return json;
+}
+
+class PlaytestState {
+ public:
+  PlaytestState() {
+    const char* path = std::getenv("TOOHUMAN_PLAYTEST_STATE_FILE");
+    if (path && *path) {
+      output_ = path;
+      pending_ = output_;
+      pending_ += ".next";
+      const char* flag = std::getenv("TOOHUMAN_PLAYTEST_LOCK_HEALTH");
+      lock_health_ = flag && std::string_view(flag) == "1";
+    }
+  }
+
+  void IncomingDamage(uint8_t* base, uint32_t receiver) {
+    if (output_.empty()) {
+      return;
+    }
+    std::lock_guard lock(mutex_);
+    if (image_supported_ && receiver && receiver == LocalPawn(base)) {
+      ++damage_events_;
+      Protect(base, receiver);
+    }
+  }
+
+  void Update(uint8_t* base) {
+    if (output_.empty()) {
+      return;
+    }
+    std::lock_guard lock(mutex_);
+    // Refuse the offsets if the loaded image doesn't carry the expected
+    // godmode handler and Baldur health getter.
+    image_supported_ = REX_LOAD_U32(0x83255f40) == 0x8249a698 &&
+                       REX_LOAD_U32(0x823e72f8) == 0x80630840;
+    if (!image_supported_) {
+      if (sequence_ == 0) {
+        Publish("{\"status\":\"unsupported_image\"}\n");
+      }
+      return;
+    }
+
+    if (std::getenv("TOOHUMAN_PLAYTEST_DUMP") != nullptr && (dump_counter_++ % 120) == 0) {
+      DumpDiagnostics(base, output_);
+    }
+
+    const auto pawn = LocalPawn(base);
+    const int health = pawn ? std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kHealth)) : 0;
+    const int max_health = pawn ? std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kMaxHealth)) : 0;
+    const bool protected_player = pawn && Protect(base, pawn);
+
+    const auto now = std::chrono::steady_clock::now();
+    if (now < next_sample_ && pawn == last_pawn_) {
+      return;
+    }
+    next_sample_ = now + std::chrono::milliseconds(200);
+    last_pawn_ = pawn;
+    if (!pawn) {
+      Publish(fmt::format("{{\"version\":1,\"sequence\":{},\"status\":\"no_player\"}}\n",
+                          sequence_ + 1));
+      return;
+    }
+    const auto x = std::bit_cast<float>(REX_LOAD_U32(pawn + kPosition));
+    const auto y = std::bit_cast<float>(REX_LOAD_U32(pawn + kPosition + 4));
+    const auto z = std::bit_cast<float>(REX_LOAD_U32(pawn + kPosition + 8));
+    const auto position = (std::isfinite(x) && std::isfinite(y) && std::isfinite(z))
+                              ? fmt::format("[{},{},{}]", x, y, z)
+                              : "null";
+    if (game_flags_.empty()) {
+      LoadFlagNames(base, game_flags_, checkpoint_flags_);
+    }
+    auto character = REX_LOAD_U32(pawn + kCharacterData);
+    if (!IsGameHeapAddress(character, kCheckpointFlags + 8)) {
+      character = 0;
+    }
+    const auto map = CheckpointMap(base, character);
+    const auto actors = ActorsJson(base, pawn);
+    Publish(fmt::format("{{\"version\":1,\"sequence\":{},\"status\":\"{}\","
+                        "\"pawn\":{},\"position\":{},\"health\":{},\"max_health\":{},"
+                        "\"damage_events\":{},\"game_flags\":{},\"checkpoint_flags\":{},"
+                        "\"checkpoint_map\":{},\"health_lock_active\":{},\"actors\":{}}}\n",
+                        sequence_ + 1, health <= 0 && max_health > 0 ? "dead" : "playing",
+                        pawn, position, health, max_health,
+                        damage_events_, ActiveFlags(base, character, kStoryFlags, game_flags_),
+                        ActiveFlags(base, character, kCheckpointFlags, checkpoint_flags_),
+                        map.empty() ? "null" : fmt::format("\"{}\"", map), protected_player,
+                        actors));
+  }
+
+ private:
+  bool Protect(uint8_t* base, uint32_t pawn) const {
+    if (!lock_health_ || std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kHealth)) <= 0 ||
+        REX_LOAD_U32(pawn + kMaxHealth) == 0) {
+      return false;
+    }
+    // Zero disables damage, so apply the native switches without stacking
+    // repeated calls to godmode or touching health on a dead pawn.
+    if (std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kCanTakeDamage)) > 0) {
+      REX_STORE_U32(pawn + kCanTakeDamage, 0);
+    }
+    if (REX_LOAD_U32(pawn + kSecondaryDamageSwitch) != 0) {
+      REX_STORE_U32(pawn + kSecondaryDamageSwitch, 0);
+    }
+    return true;
+  }
+
+  void Publish(std::string_view payload) {
+    std::ofstream file(pending_, std::ios::binary | std::ios::trunc);
+    file << payload;
+    file.close();
+    if (file) {
+      std::error_code error;
+      std::filesystem::rename(pending_, output_, error);
+      if (!error) {
+        ++sequence_;
+      }
+    }
+  }
+
+  std::filesystem::path output_;
+  std::filesystem::path pending_;
+  std::mutex mutex_;
+  std::chrono::steady_clock::time_point next_sample_{};
+  FlagGroup game_flags_;
+  FlagGroup checkpoint_flags_;
+  uint64_t sequence_ = 0;
+  uint64_t damage_events_ = 0;
+  uint32_t last_pawn_ = 0;
+  bool lock_health_ = false;
+  bool image_supported_ = false;
+  uint32_t dump_counter_ = 0;
+};
+
+PlaytestState& State() {
+  static PlaytestState state;
+  return state;
+}
+
+}  // namespace
+
+// The game polls this wrapper on its input thread as part of each update. Read
+// the active pawn afresh so a campaign reload never leaves a stale address.
+extern "C" REX_FUNC(sub_82A45CF0) {
+  if (ctx.r3.u32 == 0) {
+    State().Update(base);
+  }
+  __imp__sub_82A45CF0(ctx, base);
+}
+
+// Baldur's damage override forwards to the common pawn handler. Recheck the
+// local pawn here as well, before other game code can consume damage.
+extern "C" REX_FUNC(sub_825DFDB8) {
+  State().IncomingDamage(base, ctx.r3.u32);
+  __imp__sub_825DFDB8(ctx, base);
+}

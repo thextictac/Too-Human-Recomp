@@ -27,34 +27,37 @@ MIN_SWAPS = 10
 # out the full boot timeout.
 BOOT_PM4_FAIL_LIMIT = 3
 BOOT_TYPE0_LIMIT = 2
-PRESENTATION_TIMEOUT = 60
+# Long story cinematics and zone loads can leave a black frame up for longer
+# than a minute without a guest swap. The watchdog exists to catch a wedged
+# render thread (guest traffic continues, presentation never resumes), so it
+# is tunable: TOOHUMAN_PRESENTATION_TIMEOUT=0 disables it for observation runs.
+PRESENTATION_TIMEOUT = int(os.environ.get("TOOHUMAN_PRESENTATION_TIMEOUT", "60") or 0)
+# The patched SDK emits most [port-diag] tracing at INFO, including several
+# lines per millisecond during gameplay. TOOHUMAN_LOG_LEVEL raises the runtime
+# log level without rebuilding it (the launcher forwards it as REX_LOG_LEVEL);
+# leaving it unset keeps the previous behavior. Values match rex::ParseLogLevel.
+LOG_LEVELS = {"trace", "debug", "info", "warn", "warning", "error", "err", "critical", "off"}
+SUPPRESSED_LOG_LEVELS = {"warn", "warning", "error", "err", "critical", "off"}
 LOGO_VIDEO = Path("Video/MSGS_Logo_whtFadeOut_720p30_5.1AUD.wmv")
 # Interleaved float32 in the standard 5.1 order at 48 kHz.
 LOGO_FRAME_BYTES = 6 * 4
 LOGO_MAX_BYTES = 30 * 48_000 * LOGO_FRAME_BYTES
-# Too Human's own layout on a pad is:
-#   LT tap re-centers the camera, LT hold + RS free-looks,
-#   RS attacks, RS click reloads, LS moves, LS up/down changes camera style,
-#   RT fires the equipped ranged weapon, LB equipment, RB menus,
-#   A jump, B dodge/skip, X battle cry, Y spider skill, Back skip-cinema.
-# The mouse feeds the right (attack/look) stick only while RMB free-look is
-# held; a RMB tap reports a short LT so the camera re-centers. LMB is RT
-# (primary fire), U is full LT (secondary fire).
+# Keep combat keys around WASD and both fire modes on the mouse.
 KEYBINDS = {
     "a": "Space",
-    "b": "C",
-    "x": "X",
-    "y": "Y",
-    "left_shoulder": "Q",
-    "right_shoulder": "E",
-    "left_trigger": "U",
-    "right_trigger": "LMB,O",
+    "b": "Shift,C,Backspace",
+    "x": "Q",
+    "y": "E",
+    "left_shoulder": "MMB,V",
+    "right_shoulder": "Z",
+    "left_trigger": "RMB",
+    "right_trigger": "LMB",
     "lstick_up": "W",
     "lstick_left": "A",
     "lstick_down": "S",
     "lstick_right": "D",
-    "lstick_press": "V",
-    "rstick_press": "R,MMB",
+    "lstick_press": "T",
+    "rstick_press": "R",
     "rstick_up": "I",
     "rstick_left": "J",
     "rstick_down": "K",
@@ -64,7 +67,30 @@ KEYBINDS = {
     "dpad_left": "Left",
     "dpad_right": "Right",
     "back": "Tab",
+    "start": "Escape,Return",
+}
+
+HOLD_LOOK_KEYBINDS = KEYBINDS | {
+    "left_shoulder": "V",
+    "left_trigger": "MMB,G",
+}
+
+LEGACY_KEYBINDS = HOLD_LOOK_KEYBINDS | {
+    "b": "C",
+    "x": "X",
+    "y": "Y",
+    "left_shoulder": "Q",
+    "right_shoulder": "E",
+    "left_trigger": "U",
+    "right_trigger": "LMB,O",
+    "lstick_press": "V",
+    "rstick_press": "R,MMB",
     "start": "Return",
+}
+
+PC_INPUT_FLAGS = {
+    "mnk_melee_key": "F",
+    "mnk_shift_as_action": "true",
 }
 
 # Flags that describe the region's recommended setup and are safe to seed into
@@ -80,12 +106,17 @@ SEEDED_FLAGS = {
     "mnk_sensitivity": "3",
     "resolution_scale": "2",
     "present_fps_limit": "0",
-    **{f"keybind_{name}": keys for name, keys in KEYBINDS.items()},
 }
 
 
 def say(message):
     print(f"[launcher] {message}", flush=True)
+
+
+def info_logs_enabled(environment):
+    """Whether INFO lines (including the VdSwap heartbeat) reach the log."""
+    level = environment.get("REX_LOG_LEVEL") or environment.get("SPDLOG_LEVEL") or "info"
+    return level.strip().lower() not in SUPPRESSED_LOG_LEVELS
 
 
 def toml_value(raw):
@@ -110,40 +141,84 @@ def toml_value(raw):
     return f'"{escaped}"'
 
 
-def seed_user_config(path, defaults):
-    """Add missing settings to the user's cvar config, keeping edited values.
-
-    The game's settings overlay saves to this file (it is the app config path
-    the port points at user data), so the user's edits must win on every later
-    launch. Only keys absent from the file are appended. The file is parsed as
-    TOML to detect them rather than by string matching, so a key the user set
-    to its default value still counts as set.
-
-    Returns the number of keys added.
-    """
+def seed_user_config(path):
+    """Seed new profiles and upgrade the old stock layout as a group."""
+    path = path.resolve()
     path.parent.mkdir(parents=True, exist_ok=True)
-    existing = {}
-    if path.is_file():
-        try:
-            existing = tomllib.loads(path.read_text())
-        except tomllib.TOMLDecodeError as error:
-            say(f"Ignoring unreadable {path.name}: {error}")
-            return 0
-    missing = {key: value for key, value in defaults.items()
-               if key not in existing}
-    if not missing:
-        return 0
-    lines = []
-    if not path.is_file():
-        lines.append("# Too Human settings. Edited live via the F4 settings overlay.\n")
-        lines.append("# Deleting a line restores the built-in default.\n")
-    elif path.stat().st_size:
-        lines.append("\n")
+    original = path.read_text() if path.is_file() else ""
+    try:
+        existing = tomllib.loads(original)
+    except tomllib.TOMLDecodeError as error:
+        say(f"Ignoring unreadable {path.name}: {error}")
+        return
+
+    config = original
+    saved_binds = {name: existing[f"keybind_{name}"] for name in KEYBINDS
+                   if f"keybind_{name}" in existing}
+    custom_extra = (
+        bool(existing.get("keybind_guide"))
+        or existing.get("mnk_look_key", "RMB") != "RMB"
+        or existing.get("mnk_melee_key", "F") != "F"
+        or existing.get("mnk_look_on_left_trigger", True) is not True
+    )
+    has_pc_flags = any(name in existing for name in PC_INPUT_FLAGS)
+    stock_binds = HOLD_LOOK_KEYBINDS if has_pc_flags else LEGACY_KEYBINDS
+    has_camera_flag = "mnk_always_look" in existing
+    if saved_binds and not custom_extra and not has_camera_flag and all(
+        keys == stock_binds[name] for name, keys in saved_binds.items()
+    ):
+        updated = dict(existing)
+        for name, keys in saved_binds.items():
+            if keys == KEYBINDS[name]:
+                continue
+            key = f"keybind_{name}"
+            config = re.sub(
+                rf"(?m)^([ \t]*{key}[ \t]*=[ \t]*)[\"']{re.escape(keys)}[\"'](?=[ \t]*(?:#|$))",
+                lambda match: match[1] + toml_value(KEYBINDS[name]),
+                config,
+            )
+            updated[key] = KEYBINDS[name]
+        # Only migrate when every old assignment could be updated in place.
+        if tomllib.loads(config) == updated:
+            has_camera_flag = True
+            existing = updated
+        else:
+            config = original
+
+    direct_look = has_camera_flag or (not saved_binds and not custom_extra)
+    keybinds = KEYBINDS if direct_look else stock_binds
+    defaults = SEEDED_FLAGS | {f"keybind_{name}": keys for name, keys in keybinds.items()}
+    if direct_look or has_pc_flags:
+        defaults |= PC_INPUT_FLAGS
+    if direct_look:
+        defaults["mnk_always_look"] = "true"
+    missing = {key: value for key, value in defaults.items() if key not in existing}
+    if not missing and config == original:
+        return
+    lines = [] if original else [
+        "# Too Human settings. Edited live via the F4 settings overlay.\n",
+    ]
     lines.extend(f"{key} = {toml_value(value)}\n" for key, value in missing.items())
-    with path.open("a", encoding="utf-8") as config:
-        config.writelines(lines)
-    say(f"Seeded {len(missing)} setting(s) in {path}")
-    return len(missing)
+    new_settings = "".join(lines)
+    if any(isinstance(value, dict) for value in existing.values()):
+        # Missing defaults belong at the root, before any custom TOML tables.
+        if new_settings:
+            config = new_settings + "\n" + config
+    elif new_settings:
+        config = config.rstrip("\n") + "\n\n" + new_settings if config else new_settings
+
+    with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent,
+                                     prefix=f".{path.name}.", delete=False) as temp:
+        pending = Path(temp.name)
+        try:
+            if path.is_file():
+                pending.chmod(path.stat().st_mode & 0o777)
+            temp.write(config)
+            temp.close()
+            pending.replace(path)
+        finally:
+            pending.unlink(missing_ok=True)
+    say(f"Updated settings in {path}")
 
 
 def path_setting(name, default):
@@ -310,7 +385,7 @@ def pulse_a(path, elapsed):
         pending.replace(path)
 
 
-def run_attempt(args, command, environment, build, log_root, boot_timeout):
+def run_attempt(args, command, environment, build, log_root, boot_timeout, expect_swaps):
     launch_dir = Path(tempfile.mkdtemp(prefix="launch-", dir=log_root))
     ready = launch_dir / "input.ready"
     log = BootLog(launch_dir / "toohuman.log")
@@ -344,7 +419,10 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
                         log.type0_overflows >= BOOT_TYPE0_LIMIT):
                     say("PM4 ring decode failure — restarting boot attempt")
                     return False, False
-                if log.reports >= BOOT_REPORTS and ready.exists() and log.faults == 0:
+                # The VdSwap heartbeat is an INFO line. When TOOHUMAN_LOG_LEVEL
+                # filters INFO, the guest's ready file is the only boot signal.
+                booted = log.reports >= BOOT_REPORTS if expect_swaps else True
+                if booted and ready.exists() and log.faults == 0:
                     verified = now
                     say(f"Boot verified. Keeping PID {process.pid} running.")
                     report_libraries(process.pid)
@@ -355,7 +433,8 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
                 if args.duration and now - verified >= args.duration:
                     say(f"Session reached {args.duration}s")
                     return True, True
-                if now - log.last_swap >= PRESENTATION_TIMEOUT:
+                if expect_swaps and PRESENTATION_TIMEOUT and log.last_swap is not None and \
+                        now - log.last_swap >= PRESENTATION_TIMEOUT:
                     say("Guest has stopped presenting frames")
                     return False, True
                 if auto_input is not None:
@@ -372,6 +451,7 @@ def run_attempt(args, command, environment, build, log_root, boot_timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--attempts", type=int, default=1)
+    parser.add_argument("--log-root", type=Path, help="directory for per-attempt logs")
     logo_audio = parser.add_mutually_exclusive_group()
     logo_audio.add_argument("--host-logo-audio", action="store_true",
                             help="substitute the host-decoded Microsoft logo soundtrack")
@@ -411,6 +491,21 @@ def main():
 
     environment = dict(os.environ)
     environment.pop("TOOHUMAN_LOGO_PCM", None)
+    requested_level = environment.pop("TOOHUMAN_LOG_LEVEL", "").strip()
+    if requested_level:
+        if requested_level.lower() not in LOG_LEVELS:
+            parser.error("TOOHUMAN_LOG_LEVEL must be one of: " +
+                         ", ".join(sorted(LOG_LEVELS)))
+        environment["REX_LOG_LEVEL"] = requested_level
+    # PORT.md tells users to pass extra game flags after the duration; honor a
+    # --log_level there for the boot/presentation checks below.
+    for arg in args.game_args:
+        if arg.startswith(("--log_level=", "--log-level=")):
+            environment["REX_LOG_LEVEL"] = arg.split("=", 1)[1]
+            break
+    expect_swaps = info_logs_enabled(environment)
+    if not expect_swaps:
+        say("Log level filters INFO; VdSwap boot/presentation checks are disabled")
     environment.setdefault("SDL_VIDEO_DRIVER", "x11")
     toolchains = Path.home() / "toolchains"
     schemas = toolchains / "glib-schemas"
@@ -449,20 +544,22 @@ def main():
         "--log_flush_interval=1",
         *(arg for arg in args.game_args if arg != "--"),
     ]
-    log_root = build / "logs"
-    log_root.mkdir(exist_ok=True)
-    seed_user_config(user_data / "toohuman.toml", SEEDED_FLAGS)
+    build_logs = build / "logs"
+    build_logs.mkdir(exist_ok=True)
+    log_root = args.log_root.resolve() if args.log_root else build_logs
+    log_root.mkdir(parents=True, exist_ok=True)
     if args.mute is not None:
         # A forced value is still a command-line override; it is meant for
         # test and automation runs, where muting must not depend on a config
         # the user may have edited.
         command.append(f"--audio_mute={'true' if args.mute else 'false'}")
-    with (log_root / ".launch.lock").open("a") as lock:
+    with (build_logs / ".launch.lock").open("a") as lock:
         try:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
         except BlockingIOError:
             say(f"A launcher is already running the build in {build}")
             return 1
+        seed_user_config(user_data / "toohuman.toml")
         if args.host_logo_audio:
             try:
                 logo_pcm = prepare_logo_pcm(game_data, user_data)
@@ -473,7 +570,8 @@ def main():
                 environment["TOOHUMAN_LOGO_PCM"] = str(logo_pcm)
         for attempt in range(1, args.attempts + 1):
             say(f"Boot attempt {attempt}/{args.attempts}")
-            success, booted = run_attempt(args, command, environment, build, log_root, boot_timeout)
+            success, booted = run_attempt(args, command, environment, build, log_root,
+                                          boot_timeout, expect_swaps)
             if success or booted:
                 return 0 if success else 1
     return 1

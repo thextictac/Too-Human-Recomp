@@ -2408,3 +2408,381 @@ and a fresh cold boot per trial.
   capture process stopped; replay now always ends on a complete poll.
 - Checkpoints referenced above in Sessions 49–59 have a stable home now, so
   resuming the campaign no longer depends on `/tmp` surviving.
+
+## Session 61 — 2026-12-08 (live serpent-vault exploration, pause-ring save)
+
+- **Live godmode run.** A long interactive session was driven from checkpoint
+  `08-serpent-vault-and-ch1-finale` through the FIFO harness
+  (`tools/playtest.py session ... --telemetry --lock-health`) so stick and
+  button input could be scripted while the health lock kept the character
+  alive. It reached step 2667 at world `(-29689, -96122, -160)` on
+  `w01_03_Garage_Tram_pers`, 898/898 health, `damage_events` 1796, and closed
+  with 0 guest faults and a ~84 swaps / 2 s median. The run explored the deep
+  vault (grand stair, medallion and upper halls, rail descent into the cavern,
+  red chute, tram tracks) and fought two dwarven-spider waves plus the Conan
+  mission cutscene. The ornate serpent-gate / Hel-confrontation transition was
+  **not** re-triggered in this run; the map stayed in the vault.
+- **Sim is not wall-clock deterministic.** Replaying a recorded route is not
+  reliable; positions drift run-to-run, so navigation has to be closed-loop on
+  live telemetry (`position` from the playtest state file) with short bursts
+  and re-probing of the camera-relative axes.
+- **Pause ring decoded (and it *is* captured).** The pause overlay renders to
+  the presented frame and shows up in ordinary playtest screenshots once the
+  wheel settles — an earlier assumption that it was invisible was wrong. It is
+  a 7-slot radial with the highlighted label box pinned at the right;
+  D-pad **Down rotates clockwise** through: `CONTROLS → QUIT GAME → SAVE GAME →
+  SKILLS → STATS → ADV.COMBAT → EQUIPMENT` (and back to `CONTROLS`). SAVE GAME
+  is two Down presses from CONTROLS; A opens an "Are you sure you would like to
+  save? (A YES / B NO)" dialog and a second A commits. Stick movement is frozen
+  while paused; a `ly` probe is the reliable way to confirm the ring state.
+- **Manual save written.** At 18:33:56 the pause-ring SAVE GAME wrote a fresh
+  6144-byte save (sha256 `93c31471c2b20cd1…`) for character "Test 1" naming
+  `w01_03_Garage_Tram_pers` with the paired `w01_03_Tram_D00` door. The profile
+  savegame was rewritten with it; the save header was unchanged. A durable copy
+  of the whole post-save profile lives at
+  `/home/nick/.local/share/kilo/toohuman-live09-vault-20261208` so progress is
+  not lost if `/tmp` is cleared. The game was then closed cleanly (no
+  `toohuman`, `playtest.py`, or `Xvfb` processes left).
+- **Level data cross-check.** The decompressed `w01_03_Garage_Tram_pers.zzz`
+  carries a 212-byte-stride world-position record table whose entries match
+  known gameplay points (spawn `(-43277, -93940)`, lower-vault entry
+  `(-36693, -95378)`, and a cluster around `(-29400, -96000)`), plus a door
+  pairing table linking `w01_03_Garage_Tram_D00 ↔ w01_03_Tram_D00`. The
+  companion `Doors.zzz` places a tall doorway near `(-30300, -96031)`. These
+  give concrete coordinates for the next attempt at the walk-through gate;
+  note that the serpent-head pedestal is not interactive and the transition is
+  a walk-through doorway.
+- **Still open.** The Chapter 1 finale has been played through once (Session 59,
+  from an earlier run) but is not yet re-triggered live from this save, and no
+  Chapter 2 pause-ring save exists yet. Resume from the durable profile above
+  and approach the serpent gate head-on.
+
+## Session 62 — 2026-12-09 (tram-side route into the `w01_04` Fissure zone)
+
+- **Correct save lineage found.** The Chapter 1 finale is *not* reproducible
+  from `checkpoints/08` (spawn `(-43277,-93940)` in the statue hall, flags only
+  `CONAN_MOMENT/MENU_INV_WEAPONS/PRE_CONAN_BRIDGE`). Following the old live09
+  telemetry east from there dead-ends at the closed `Garage_Tram_D00` door
+  (`x≈-30478`). The further-progressed save is the durable
+  `/home/nick/.local/share/kilo/toohuman-live09-vault-20261208`
+  (`93c31471…`); it spawns at the tram save `(-29352,-95975)` and already
+  carries **`GAME_F_TRAM`** and **`GAME_F_W01_RM03_Valkyrie`** on the
+  `enm001`/`w01_03_Tram_D00` side of the door.
+- **Route that opens a new zone** (resume from the durable profile, `--lock-health`):
+  walk east along the tram tracks (this sets `GAME_F_TRAM`); the ornate carved
+  serpent face at `x≈-28514` and the circular gantry where the tracks end
+  (`x≈-26760`) are decorative. Go **north** up the corridor (the level's own
+  position-record chain: `(-26560,-86928)→(-26124,-92644)→(-26592,-88032)→
+  (-25616,-85773)→(-25235,-85662)`) through a huge "crashed red-hull"-style
+  hall. That hall is a survival gauntlet of dwarven warriors and red elites —
+  sprint/jump past them rather than clearing (clearing just revive-loops); it
+  reached a broken platform edge at `y≈-85155` and then a jump-run **east**
+  broke through to a map transition at about `(-23250,-85654)`.
+- **New map reached: `w01_04_Fissure_pers`**, with the transition flag
+  `GAME_F_W01_RM04_ENTER_CAM`. This is deeper gameplay than any prior session
+  (previous furthest was the `w01_03` vault and the finale *FMVs*). In the
+  Fissure the run cleared a pillared elite arena (reached Level 3, health 915)
+  and stood in an open clearing at `(-22631,-85001)`.
+- **New manual checkpoint.** Pause-ring SAVE GAME succeeded there and wrote a
+  fresh 6144-byte save naming `w01_04_Fissure_pers` (sha256
+  `24147c8f607aefca456604292b948cf3c9751c7fd956d5f18a42cf73a8c68217`). A
+  durable copy of the profile is at
+  `/home/nick/.local/share/kilo/toohuman-fissure-w01_04-20261209`.
+- **`S00.zzz` scenario anchors.** The 15 KB `w01_03_Garage_Tram_S00.zzz`
+  contains seven `de ad be ef`-delimited anchor positions, useful as script /
+  trigger landmarks next time: `(-44576,-91312,304)`, `(-25952,-85440,-176)`,
+  `(-26369,-86959,-148)`, `(-36897,-94347,-452)`, `(-26127,-93854,-160)`,
+  `(-30210,-96034,-210)`, `(-37269,-91441,656)`. The `RM03` (Valkyrie) anchor
+  near `(-26369,-86959)` lies on the gauntlet route; `RM04` is the Fissure.
+- **Still open.** The Hel confrontation *FMV* (the Session 59 chapter-end reel
+  into Chapter 2) is still not re-triggered live, and no Chapter 2 save exists.
+  Next: resume `/home/nick/.local/share/kilo/toohuman-fissure-w01_04-20261209`
+  and push through the Fissure (exits between the pillars; a red weapon pickup
+  and a fiery fissure vent are landmarks) to find the chapter-end trigger, then
+  pause-ring SAVE inside Chapter 2.
+
+## Session 63 — 2026-12-09 (Fissure Troll "Skullhammer" defeated; canal gate blocked)
+
+- **New boss kill.** Resuming the tram save again reached `w01_04_Fissure_pers`
+  and this time **defeated the Fissure Troll boss "Skullhammer"** (its on-screen
+  boss bar). Kill method that worked: stand point-blank and hold the gun (RT)
+  aimed at the glowing purple chest core; after a sustained barrage the core
+  erupted, the boss vanished, and it dropped "Willful Heavy Staff of Pounding".
+  New flag `GAME_F_W01_RM04_TROLL` appears at the encounter.
+- **Fissure layout decoded.** The arena is a three-tier vertical space:
+  - a fire-pit floor at `z≈-160` (small damaging fire patches everywhere);
+  - a wide **east ramp that climbs** from the pit up to platforms at
+    `z≈600→1600` (climb by jumping while pushing east; the nav helper cannot
+    climb it because its solver is 2-D, so use `{"buttons":["a"]}` + east
+    stick in bursts);
+  - the giant carved **face-gate to the north is the canal (`w01_05`) exit**
+    (door frame at `(-17081,-82031,1580)`), and it stayed **solid**;
+  - the **east is a fire wall** (impassable fissure chasm), and the ornate
+    relief-doors (one west, the "mural" style) are decorative.
+  - The `w01_04_Fissure_S00` trigger cluster is three tight anchors at
+    `(-16480..-16683, -85734, -144)`; the level's pers nodes run east to
+    `x≈-10160` and the `w01_04a/b` arenas sit far SE at `(-10523,-98936)`.
+- **New manual checkpoint (durable).** Pause-ring SAVE GAME at the post-Troll
+  position wrote a fresh 6144-byte save (sha256
+  `c39b6f4ecbb31e6b50d7626ce755df2116c527f0ff8cc68b8c214da9c05e494e`). Durable
+  copy: `/home/nick/.local/share/kilo/toohuman-fissure-troll-clear-20261209`.
+  The earlier `24147c8f…` pillared-arena save is untouched.
+- **Root cause of the blocked canal gate.** A walkthrough confirms the intended
+  post-Troll flow: *death cutscene → you appear in **cyberspace** → gain the
+  "push" ability → push a door open → exit to the canal.* That automatic
+  cyberspace cutscene matches the **blue radial wipe + fire eruption + full
+  input lock** seen right after the kill. The run then soft-locked: the fire
+  knocked the pawn **down**, and because `--lock-health` keeps it from dying to
+  respawn, a downed pawn cannot act (mashing A/B/right-stick eventually recovered
+  it but cancelled/aborted the transition). The `eff_c3_well_*` /
+  `w01_c3wellterminal` names in the Fissure are just the **shared material bank**
+  (the real c3 well room is the finale `w01_09_c3wellroom`), so there is no
+  manual well in the Fissure to re-enter cyberspace.
+- **Recovery note.** A pawn stuck knocked-down/in geometry freezes its position
+  to the decimal but the HUD and pause ring still work; mashing `a`/`b`/right-
+  stick got it upright, and Start→(pause ring) still opens. Do **not** "SAVE &
+  QUIT" while wedged (it overwrites the save with the wedged pose).
+- **Next.** To actually open the canal gate, win the Troll without being caught
+  in the fire: reload the clean pre-Troll save `24147c8f…`
+  (`toohuman-fissure-w01_04-20261209`), re-climb the east ramp, then kill the
+  Troll **from range while standing clear of the fire**, and let the death →
+  cyberspace cutscene play without mashing (only wait). Then use the push ability
+  on the cyberspace door, exit, and continue `w01_04 → w01_05 canal`.
+
+## Session 64 — 2026-12-09 (Fissure post-Troll cutscene does NOT trigger — blocker)
+
+- **Goal this session**: trigger the mandatory post-Troll `spider_moment`
+  cutscene that opens the `w01_05` canal gate, then reach the well/cyberspace
+  and the push ability.
+- **p7 (pre-Troll save `24147c8f…`)**: killed Skullhammer with sustained
+  `rt:255` gunfire. `GAME_F_W01_RM04_TROLL` is set **at the encounter**, not on
+  the kill, so it does not by itself mean "Troll defeated". After the kill (fire
+  burst VFX, "Skill Points!" level-up) the run stayed in `w01_04_Fissure_pers`
+  with the player controllable and **no cutscene ever started**. The canal
+  face-gate (`~(-17081,-82031,1580)` / alcove seen at `~(-17708,-86326)`)
+  remains solid. Waiting (no input) for minutes changed nothing; the earlier
+  "blue radial wipe" in Session 63 was the pause ring, not a cutscene.
+- **p8 (post-Troll save `c39b6f4e…`)**: this save is genuinely post-Troll — it
+  spawns at the Fissure **entrance** (`-23670,-85514,-159`) but the world state
+  is preserved (Troll dead, its weapon loot on the ground; RM04 flags get
+  re-set on re-entering the arena). Clearing the copper "spider mech" wave here
+  did **not** fire the cutscene (the Troll death event was already past).
+- **p9 (pre-Troll save again)**: spawned clean (RM04 flags unset). Climbed the
+  west ramp to the red-tendril statue hall (z≈1681) and found a **6–7 strong
+  copper spider-mech wave** — unlike p7, where **Skullhammer spawned
+  immediately** at `~(-17669,-86377)` by the stone archway. In p9 the wave was
+  cleared but **Skullhammer never spawned**, even after ~3 min of waiting and
+  orbiting the arena centre; no cutscene. A barrier near `y≈-86900` blocks the
+  southern ledge from this approach.
+- **Data notes**: the intended cinematic is
+  `Cinematics/w01_area04_spider_moment.stm` — a pre-rendered `STOC` container
+  (`XMA ` audio + `VIDS` video), not a script, so it carries no trigger info.
+  `w01_04_Fissure_S00.zzz` decodes to **persistent-object placements** (sequential
+  node IDs `0x9c5d…`), not trigger volumes. `D00/D01/D02/DC01` are geometry/decal
+  meshes (material names: `w01_halloheroglow`, `w01_c3wellterminal`). Telemetry
+  exposes only position/health/flags/map — no enemy count, objective, or `scene`.
+  The README states cinematics render in-engine ("story cinematic close-ups") and
+  the campaign reaches Chapter 2, but the developer's documented route ran the
+  **post-ambush** red-tendril arena's "copper mech cinematic", which is a
+  different room from this `w01_04_Fissure` arena — so this specific Fissure
+  `spider_moment` may be untested.
+- **Open question (blocker)**: what fires `w01_area04_spider_moment`? Candidates:
+  (a) the Troll must die via the walkthrough's **scripted climb-stab** finisher
+  (break head armour → climb → balance → down-stab), not a health-depletion kill;
+  (b) a specific area-clear/trigger condition; or (c) a recomp gap for this
+  cutscene. Skullhammer's non-deterministic spawn (present in p7, absent in p9
+  after clearing the same wave) needs explaining before the scripted kill can be
+  attempted. p9 left running at the cleared arena for further tests.
+
+## Session 65 — 2026-12-09 (Fissure encounter and recomp callbacks)
+
+- **Skullhammer spawned in p9.** Frames `0213` and `0214` show it emerging
+  from the rubble. Frames `0225`–`0244` show it fighting while the smaller
+  enemies are still active. The flag `GAME_F_W01_RM04_TROLL` first appears in
+  frame `0210` at roughly `(-18099, -86384, 1535)`. The same flag appears at
+  the top of the ramp in p7 and p8. A full stair-wave clear is unnecessary for
+  the Troll to appear.
+- **Story progression diverges by the death milestone.** The retail XEX
+  registers `GAME_F_W01_RM04_GOBLINS_CLEARED`, `GAME_F_W01_RM04_TROLL`,
+  `GAME_F_W01_RM04_TROLL_DEAD`, and `GAME_F_W01_RM4_SPIDER` separately. Of
+  those, the runner samples only show `TROLL` in p7, p8, and p9. In p7,
+  frames `0338` and `0339` bracket the ranged defeat, followed by continued
+  gameplay without the death flag. The samples leave the required kill
+  method and the exact progression condition open.
+- **Cinematic assets and native requests.** `w01_04_Fissure_DC01.zzz` contains
+  the ViDS tracks for both scenes. In the retail PPC code, `0x827348B8`
+  passes `w01_area04_spider_moment` to a virtual method at slot `+0x118`.
+  `0x82734038` does the same for `W01_IG_FissureFlashBack`. Both STM archives
+  passed gzip integrity checks, and the running p9 process has both open.
+  An open handle gives no evidence of scene activation or playback.
+- **Confirmed missing guest dispatch.** The Fissure logs record
+  `0x823EE308` at the encounter flag in all three runs, `0x826158D8` during
+  gameplay in all three runs, and `0x823E2800` later in p9. Retail PPC confirms
+  all three are real thunks. The respective exclusive ends are `0x823EE314`,
+  `0x826158E8`, and `0x823E2808`. An isolated ReXGlue codegen run emitted
+  and registered all three from these bounds. Their effect on progression
+  still needs a run with the resulting code linked. The latest available
+  gameplay logs contain no scene request trace.
+- **The Fissure does have a manual well.** The blue basin and console sit on
+  the circular statue platform reached by the short causeway. The approach
+  changed the camera in p9 (frame `0607`). A beside the basin and at the
+  approach side of the console produced a jump and no transition (frames
+  `0639`, `0692`, and `0738`). This agrees with the retail route putting the
+  flashback before manual well entry. Projectile effects and incoming-damage
+  events continued in this area, so the run provides no clean area-clear
+  control. p9 is still running next to the well. The source pre- and
+  post-Troll saves retained their recorded hashes.
+
+## Session 66 — 2026-12-09 (three missed thanks linked; new build verified live)
+
+- **Rebuild with the three missed thunks.** Appended the retail thunk bounds
+  from the isolated codegen run to `port/toohuman_manifest.toml`:
+  `0x823EE308`/end `0x823EE314`, `0x826158D8`/end `0x826158E8`,
+  `0x823E2800`/end `0x823E2808`. `toohuman_codegen` wrote 9 files; the tree now
+  defines and registers all three (`toohuman_register.cpp`:
+  `SetFunction(0x823EE308, sub_823EE308)`, `0x826158D8`, `0x823E2800`).
+- **Build note (stale PCH).** The first link failed because glibc headers changed
+  mtime since the PCH was built (`/usr/include/stdint.h` "modified since the
+  precompiled header ... was built"). Deleting
+  `…/toohuman_recomp.dir/cmake_pch.hxx.pch` forced a clean PCH regen, and the
+  full 241-object rebuild linked a fresh `toohuman` (Dec 9 12:14, 254,411,584 B).
+  Pre-rebuild binary saved at `/tmp/kilo/toohuman.pre-thunks-20261209-120823`.
+- **Dispatcher gap is closed at runtime.** A fresh playtest from the pre-Troll
+  save now logs **zero** `[port-discovery] unregistered function call` lines.
+  Session 65 recorded three (`0x823EE308` at the encounter, `0x826158D8`,
+  `0x823E2800`); all three are gone. The `[port-diag] vtable HLE … [V+1460]=827577d0`
+  event dispatch ticks every frame.
+- **No generated-code adapter needed.** The event-switch adapter the README asks
+  for is already supplied at runtime: the log shows
+  `vtable HLE #1: dev=400f8980 [dev+0] 00000000 -> 822c3aac ([V+1460]=827577d0)`,
+  i.e. the SDK patch maintains the vtable field, so the regenerated code does not
+  need the hand edit.
+- **What the thunks are.** `0x823EE308` adjusts a virtual `this`
+  (`r3 -= [r3-4]`) then tail-calls `0x824D2BE8` (a two-instruction setter that
+  stores 0 at object `+1608`); `0x826158D8` tail-calls the vtable slot `+176` of
+  its object; `0x823E2800` adds 120 to `this` then tail-calls `0x8233F9B0`. These
+  are adjustor / virtual-dispatch thunks used by the event handler, not the spawn
+  controller.
+- **Cinematic-request functions are present but only virtually reachable.**
+  `0x827348B8` (requests `w01_area04_spider_moment`, vtable slot `+0x118`) and
+  `0x82734038` (requests `W01_IG_FissureFlashBack`) are recompiled and registered,
+  but have **0 direct callers** in the generated code — they are dispatched only
+  through a vtable after the death event, so exercising them still requires the
+  Troll kill.
+- **Troll still spawns on the new build.** In the fresh run a large copper
+  hammer-arm mech emerges from rubble at `(-17746,-86147,1681)` (frames `0282`/
+  `0283`); `GAME_F_W01_RM04_TROLL` sets at step 277. The Troll is easy to run
+  past and drops aggro once the player crosses into the statue hall; no boss
+  health bar showed because it was never engaged at point-blank range.
+- **Red-tendril spider hall located.** Frame `0464` shows the huge red organic
+  "spider" mass (`Hw01_IG_Spider`, the `spider_moment` subject). Walking through
+  it on the fixed build did **not** start any cutscene, so mere proximity is not
+  the trigger.
+- **Open blocker (unchanged step).** Need a controlled Troll engagement to set
+  `GAME_F_W01_RM04_TROLL_DEAD` — the retail route is the scripted mount-stab
+  (break the chest core, circle behind, A on the mount prompt, counterbalance
+  with the left stick, right-stick down to stab). Only then can we observe
+  whether `0x827348B8` runs and the STM plays on the fixed build. A follow-up
+  run climbs and immediately auto-targets gunfire on the emerging Troll to test
+  whether a ranged kill sets the death flag on the new code.
+- **p11 controlled test results (inconclusive, blocked on combat visibility).**
+  Reloaded the pre-Troll save and climbed. A 40-burst auto-target sweep after the
+  climb, plus a sustained clear loop, plus a stationary 4-direction gun sweep at
+  the hall centre, killed copper adds but never set `GAME_F_W01_RM04_TROLL_DEAD`
+  nor `GAME_F_W01_RM04_GOBLINS_CLEARED`; the arena read empty (`damage_events`
+  flat) with only `GAME_F_W01_RM04_TROLL`/`_ENTER_CAM` present. No scene request,
+  no STM/cinematic activity, and no errors in the log. The blind sweeps cannot
+  reliably engage the Troll (it drops aggro into the hall) and telemetry exposes
+  no enemy count/positions/HP, so the scripted mount-stab is an unverifiable
+  blind QTE as-is.
+- **New one-off discovery gap.** p11's log shows a single
+  `[port-discovery] unregistered function call: 0x823E6978` during the climb
+  (12:58:20); unlike the three fixed thunks it fires only once and may be benign,
+  but it is an unlinked guest call worth checking.
+- **Next (unblocker).** Expose enemy pawn positions/health in
+  `port/src/playtest_state.cpp` (walk the game's actor/pawn list from
+  `kGameEngine 0x833332e0`, the same root used for controllers) so the harness can
+  target the Troll precisely and confirm the death flag and `spider_moment`; or
+  obtain a save positioned at the Troll/mount prompt for a scripted-Kill test.
+
+## Session 67 — 2026-12-09 (enemy telemetry; Fissure room cleared; spider moment; saved)
+
+- **Enemy telemetry implemented (the Session 66 unblocker).** `port/src/playtest_state.cpp`
+  now emits an `actors` array in the per-sample `player-state.json`: each entry
+  `{x,y,z,hp,max,vt,player}`. The game actor list is `*(engine+0x12c)` where
+  `engine = *(0x833332e0)`. Real actors are entries whose first word is an image
+  vtable in `0x82000000–0x82330000` with a sane health pair (`0 ≤ hp ≤ max ≤ 0x100000`)
+  and a finite in-world position; the local pawn is flagged `player:true`
+  (matches `vt=0x821ed530`, its position and hp). Also added a
+  `TOOHUMAN_PLAYTEST_DUMP=1` diagnostic writing `<state>.dump` (engine block, one
+  level of followed pointers, controllers/pawn, and compact per-actor lines for
+  candidate arrays). Built via the `toohuman` target; verified live against the
+  real player, goblins, and mechs. Thresholds chosen because the same list holds
+  non-pawn objects (`vt=82282e90`) whose `+0x840` is unrelated data.
+- **Actor classes observed.** Small goblin adds `vt=0x820f5640` (hp ~115–142);
+  copper "spider" mechs `vt=0x820f8150` (hp 774); goblin types
+  `0x821c0768/0x821c3ea0/0x821c2de8` (hp 31, five left-overs from the frozen
+  intro area ~21 k units away); friendly `0x821c6358` (hp 100); troll/emergent
+  `0x8211c230` (hp 1161). `damage_events` is the *player* being hit, not damage
+  dealt. Health at `+0x840`, max at `+0x880`, position at `+0x26c` for all of these.
+- **Fissure room cleared.** Directional melee (`ry+` forward flicks while nudging
+  up-ramp, `lt` 180° flips) killed every `0x820f5640` add (live hostile count
+  20→8); then **`rt` (hold) is the gun and auto-targets the nearest enemy** — this
+  finally dropped the two kiting `0x820f8150` mechs (774→0). Earlier "gun does
+  nothing" runs were position/range errors, not a broken input.
+- **Soft-lock recovered.** One melee sweep wedged the player at
+  `(-21031,-84615,14)` (z fell 486→14); a single roll (`b`) freed it and movement
+  resumed. Not permanent.
+- **Milestones reached.** With the room cleared the flags
+  `GAME_F_W01_RM04_GOBLINS_CLEARED` and `GAME_F_W01_RM4_SPIDER` both set; the
+  spider-moment sequence then transported the player to a serene forest glade
+  with a glowing **cyberspace well** at `(25056,8339)` (map still
+  `w01_04_Fissure_pers`). A "Skill Points!" prompt appeared (level-ups from the
+  fight).
+- **Saved.** Used the harness `save` action (vision-verified pause-ring Save Game)
+  → wrote `TH1_SaveGame0` (`.../4D5307DE/00000001/TH1_SaveGame0/savegame.txt`), so
+  the post-spider progress is durable.
+- **Open: glade → canal not yet routed.** The glade is enclosed: the NE trail
+  dead-ends into rock, and loop paths keep the player inside. A golden ornate gate
+  (Tir Na Nog style) is visible west of the well; that is the likely exit toward
+  the `w01_05` canal. Next step is to route to and through that gate, confirm the
+  map changes to `w01_05`, then continue toward the Chapter 1 finale.
+
+## Session 68 — 2026-12-09 (cyberspace glade decoded; dead-input soft-lock; clean restart)
+
+- **Walkthrough confirms the post-troll flow** (portforward "Hall of Heroes" +
+  Retro Game Walkthroughs): after the troll you appear in a **cyberspace flashback
+  forest**, look around for loot, then *run down the path toward Freya*; approaching
+  her ends the flashback. Afterwards go to the **well and press A to enter
+  cyberspace**, gain the **"push" ability**, *push open the door, take the loot, then
+  exit cyberspace* and continue toward the `w01_05` canal. (The old DEVLOG "push a
+  door open" note is the same step.)
+- **Glade actors decoded** via the new `actors` telemetry:
+  - the two hp-100 actors are a **follower companion glued to the pawn** (the near
+    one tracks the player to ~20 units) and the **stationary Freya-style NPC at
+    `(21422,13851)`** — the "down the path" objective west of the hedge;
+  - the tall **black obelisk with golden runes + down-arrow near
+    `(25080..25100,11200)` is the cyberspace well terminal**; looking at it shows a
+    **"The Maiden"** nameplate (well/Freya dialogue);
+  - the **golden ornate trellis gate** sits on the hedge line to the west; the
+    **hedge is a solid boundary at x≈25084** (east face). The golden gate is the
+    closed "door" the push ability opens.
+- **Dead-input soft-lock (blocker).** While wall-following the hedge the nav helper
+  wedged the pawn at `(25084.14,11259.89,-224.06)`; afterwards the position froze to
+  the millimetre and **every** input (move, roll `b`, jump `a`, melee right-stick,
+  `start`/`back`/`rs`/`ls`, and long 120-poll holds) was ignored, while the engine
+  kept running and rendering (GPU dispatch #883k→#1.10M over ~21 min, ~175/s) and
+  telemetry `sequence` kept advancing. The pause ring would not open, so a
+  menu-side recovery was impossible. The static-looking frame reads as a soft lock,
+  not a real game render.
+- **Recovery: clean restart.** Stopped the 1h39m session (pid 3923081) and
+  relaunched from the durable post-spider save
+  (`~/.local/share/kilo/toohuman-fissure-spider-saved-20261209`) as **p14**
+  (`bgp_25c7b9e410015i7aCJyYniVJpK`) to re-enter the glade with a live input path.
+  Next: from the clean glade run down the path to Freya `(21422,13851)`, then return
+  to the well and press A to enter the deeper cyberspace, gain push, open the golden
+  door, take the loot and exit to `w01_05`.
+- **Housekeeping.** Enemy `actors` telemetry lives in the new
+  `port/src/playtest_state.cpp`; the 3 adjustor/virtual-dispatch thunks remain in
+  `port/toohuman_manifest.toml`; the playtest harness (`tools/playtest*.py`) and
+  `PORT.md` §207 land in this same commit.

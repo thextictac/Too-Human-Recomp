@@ -242,3 +242,14 @@ end = 0x82644CE8
 end = 0x82650228
 [entrypoint.functions."0x82E4A660"]
 end = 0x82E4A678
+
+# Event-handler thunks skipped by discovery. 0x823EE308 fires at the Fissure
+# Troll encounter (GPU interrupt dispatch), 0x826158D8 during gameplay, and
+# 0x823E2800 later. Ends are the retail PPC thunk bounds; an isolated codegen
+# run emitted and registered all three with these bounds (DEVLOG Session 65).
+[entrypoint.functions."0x823EE308"]
+end = 0x823EE314
+[entrypoint.functions."0x826158D8"]
+end = 0x826158E8
+[entrypoint.functions."0x823E2800"]
+end = 0x823E2808

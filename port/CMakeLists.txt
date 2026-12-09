@@ -13,6 +13,7 @@ include(generated/rexglue.cmake)
 # Sources
 set(TOOHUMAN_SOURCES
     src/main.cpp
+    src/playtest_state.cpp
 )
 
 if(WIN32)

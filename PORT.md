@@ -28,8 +28,8 @@ To play on the desktop with normal audio, run `./run_game_reliable.sh` instead.
 
 The launcher uses Python 3.11 or newer and X11/Xwayland. It keeps the game
 open until you close it.
-Press **Enter** to advance through the intro and title screens or confirm a menu
-item. The retry launcher allows eight startup attempts by default. Each has
+Press **Enter** at the title screen and **Space** to confirm in menus. The retry
+launcher allows eight startup attempts by default. Each has
 30 seconds to report input polls and five sustained frame-presentation
 intervals. A boot that starts emitting repeated PM4 ring decode errors is
 abandoned immediately and retried instead of waiting out the timeout; with the
@@ -51,34 +51,37 @@ That option decodes the track with FFmpeg or GStreamer, caches it under
 
 ## Keyboard and mouse
 
-| Input | Xbox 360 action |
+| Input | Action |
 | --- | --- |
-| Space | A, jump or confirm |
-| C | B, dodge or skip |
-| X and Y | X and Y, battle cry and spider |
-| Arrow keys | D-pad |
-| W, A, S, D | Left stick, movement |
-| V | Left stick click |
-| I, J, K, L (or hold right mouse + mouse) | Right stick, melee and ranged direction |
-| R or middle mouse | Right stick click, reload |
-| Left mouse or O | Right trigger, primary ranged fire |
-| U | Left trigger, secondary fire |
-| Q and E | Left and right bumpers, equipment and menus |
-| Return | Start, pause |
-| Tab | Back, skip cinematic |
+| WASD | Move (left stick) |
+| Space | Jump or confirm (A) |
+| Shift, C, or Backspace | Dodge roll, cancel, or skip (B) |
+| F | Melee toward the camera view |
+| I, J, K, L | Independent attack stick for targeting, juggling, and combos |
+| Left mouse | Primary fire (RT) |
+| Right mouse | Secondary fire (LT) |
+| Move mouse | Rotate camera |
+| Middle mouse or V | Recenter camera (LB) |
+| R | Reload (right stick click) |
+| Q | Battle Cry (X) |
+| E | Deploy Spider (Y) |
+| Z | Ruiner (RB) |
+| T | Left stick click |
+| Esc or Enter | Pause or advance from the title screen (Start) |
+| Tab | Equipment screens (Back) |
+| Arrow keys | Menu navigation and camera styles (D-pad) |
 
-Mouse movement feeds the game's right stick only while **right mouse is held**,
-matching the game's hold-LT free-look camera. Releasing right mouse taps LT,
-which re-centers the camera behind Baldur. Add SDK flags after the duration to
-override bindings or sensitivity, for example
-`./run_game_reliable.sh 0 --mnk_mouse=false`.
-The controller actions follow the [original game manual](https://manuals.plus/m/234cec307f42970d5528f8159c4b7aa6a2a599344de294d79953a9d636c512f1.pdf#page=7).
+Line up the camera and press **F** to melee. Release **F** to resume movement
+and mouse look. **I/J/K/L** give you independent attack directions for moves
+that use both sticks. The camera and melee share the game's attack axis, so
+keyboard attacks take priority while held. The [original game manual](https://manuals.plus/m/234cec307f42970d5528f8159c4b7aa6a2a599344de294d79953a9d636c512f1.pdf#page=7)
+describes the directional combat moves.
 
 On a fresh profile, choose **Start Campaign** and wait for save-device
 selection to finish. When the menu becomes interactive, confirm **Start
 Campaign** again, then select a **New Character** slot. Type the name into
 the keyboard dialog and confirm it. Press **Enter** to open the detailed
-class chooser, use the arrow keys to browse, then press **Enter** to confirm
+class chooser, use the arrow keys to browse, then press **Space** to confirm
 the class. The game writes the character save and begins loading the campaign.
 When Baldur is standing in the snowy doorway, hold **W** to walk into the
 chamber. The camera follows him and the HUD appears after he crosses the
@@ -99,9 +102,9 @@ never take input.
 
 Settings persist in `<user_data_root>/toohuman.toml` (user data, not the build
 directory), so different profiles can hold different bindings and rendering
-options. `tools/launch.py` seeds missing defaults into that file and otherwise
-leaves it alone: anything edited in the overlay survives the next launch. Only
-boot-critical workarounds stay on the command line
+options. `tools/launch.py` seeds missing defaults and upgrades profiles using
+the original stock bindings. Profiles with customized bindings keep their
+layout. Only boot-critical workarounds stay on the command line
 (`--vulkan_async_skip_incomplete_frames`, `--async_shader_compilation`, paths,
 GPU plugin), so an old or hand-edited config cannot reintroduce the first
 ambush stall.
@@ -111,11 +114,11 @@ ambush stall.
   guest cannot build up latency behind the cap.
 - `resolution_scale` (default 2) sets the internal render scale; it takes
   effect at the next launch because the swapchain is sized once.
-- Keybinds are the `keybind_*` cvars in `Input/Keybinds/Controller`; the
-  important ones default to `a=Space`, `b=C`, `x=X`, `y=Y`,
-  `left_trigger=U`, `right_trigger=LMB,O`, `left_shoulder=Q`,
-  `right_shoulder=E`, `lstick=WASD`, `rstick=I/J/K/L`, `dpad=arrows`,
-  `back=Tab`, `start=Return`.
+- Rebind controller actions and `mnk_melee_key` under
+  `Input/Keybinds/Controller`. `mnk_always_look` enables mouse look without a
+  held button. `mnk_shift_as_action` lets plain keys like WASD
+  stay active while you hold Shift. Turn it off if you use Shift as a modifier
+  to select a different binding on the same key.
 - **Save to config writes only user-chosen values.** Values that came from
   the command line (log file, data roots, GPU plugin) are launch setup, not
   preferences, and are deliberately not persisted.
@@ -139,8 +142,8 @@ To record a session, set `TOOHUMAN_INPUT_RECORD=<path>`; every polled pad state
 is written as `buttons lx ly rx ry lt rt` in hex, one line per poll. Replay it
 with `TOOHUMAN_INPUT_REPLAY=<path>`, which feeds those states back in the same
 order and falls back to `TOOHUMAN_INPUT_FILE` when the recording ends. This
-works for both the virtual-pad and live keyboard/mouse paths and is deterministic
-for a fixed boot timing.
+works for both the virtual-pad and live keyboard/mouse paths. Changes in boot
+or loading timing can shift actions relative to gameplay.
 
 Resolution is set by `resolution_scale` in the user config (default 2: the
 720p guest image is drawn at 2560x1440 and downsampled). Higher values up to 8
@@ -200,6 +203,219 @@ rendering, and character-flow issues.
   only the Xwayland root window, so captures can be black even while the game
   presents normally; use a Wayland-aware capture tool there.
 - **Windows and other platforms** are untested.
+
+## Unattended playtests
+
+Build the patched SDK and stage it with
+[`tools/install_runtime.sh`](tools/install_runtime.sh) before using
+[tools/playtest.py](tools/playtest.py).
+It uses Xvfb and scrot with game-only null audio. Each run gets a fresh copy of
+a campaign checkpoint and a directory for logs, screenshots, the resulting
+profile, and a replayable JSON route.
+
+Pass a checkpoint name or a saved profile directory to start a session.
+
+```bash
+./tools/playtest.py session 01-hall-of-heroes-checkpoint --output /tmp/hall-test
+```
+
+Read the screenshot path from the ready response, then send one JSON step per
+line. Each step returns a new screenshot and the active game log.
+
+```jsonl
+{"polls": 20, "buttons": ["start"]}
+{"polls": 90, "ly": 24576}
+{"wait": 2}
+{"observe": true}
+```
+
+Input durations are guest controller polls. The runtime releases the pad
+before acknowledging each action. Sticks take signed 16-bit values, triggers
+take 0–255, and the runner's `BUTTONS` table lists the button names. End the
+session with EOF. After saving in-game, you can use the completed run's
+`profile/` directory as the next session's starting point.
+
+Run the recorded route from a fresh copy of its starting profile.
+
+```bash
+./tools/playtest.py run /tmp/hall-test/route.json --output /tmp/hall-rerun
+```
+
+The [Hall of Heroes smoke route](recordings/hall-of-heroes-smoke.json) covers
+the title menu, save-device selection, and a short movement and attack sequence.
+Its menu and spawn delays are calibrated to the current local Linux build.
+
+The route includes idle time between interactive commands. Add an
+`{"expect_log": "literal text", "timeout": 30}` step to wait for specific
+evidence in the active game log. A completed input sequence confirms that the
+pad actions ran. Use screenshots or a log assertion to verify the gameplay
+result. Run the same route with a different `TOOHUMAN_BUILD_DIR` or `SDK_LIB`
+to compare builds. Each run's `summary.json` reports completed checks, guest
+faults, and presentation measurements in swaps per two seconds.
+`steps.jsonl` ties each screenshot to its step and any input acknowledgment.
+
+### Built-in playtest actions
+
+Send a named action as one JSON line in a live session or one step in a replay.
+
+```jsonl
+{"action":"save"}
+{"action":"recenter_camera"}
+```
+
+Use `save` during active campaign gameplay or from the pause ring. It checks
+the English pause menu and Save Game confirmation using Pillow, then waits for
+a campaign save file in the run's copied `profile/` to be rewritten. The
+result includes `saved_files` and one screenshot. Use that profile to start a
+later run from the game's saved checkpoint. If an interactive save fails,
+the runner reports `action_failed` with the current screenshot and keeps the
+session open.
+
+`recenter_camera` taps the left trigger during gameplay and returns the
+resulting view.
+
+### Navigate with telemetry and breadcrumbs
+
+Start an interactive session with `--telemetry` or `--lock-health`. A replay
+containing navigation actions enables telemetry automatically.
+
+```jsonl
+{"action":"mark","name":"bridge entrance"}
+{"action":"move","direction":"forward","distance":500}
+{"action":"return_to","name":"bridge entrance"}
+{"action":"advance_until","direction":"forward","flag":"GAME_F_CONAN_MOMENT","distance":2000,"timeout":12}
+```
+
+`move` uses camera-relative directions and measures displacement in world
+units. It stops when the requested distance is reached, two bursts make
+almost no progress, or its time budget expires. `advance_until` also stops
+when the named flag is set and reports whether it reached the flag or hit a
+movement limit. Each action returns one screenshot.
+
+Mark known junctions and use `move` or `advance_until` between them to build up
+the breadcrumb path. `return_to` steers back through measured waypoints and
+reports success within 90 world units. The path is session-local and branch
+marks are removed when backtracking past them. Checkpoint changes or moving
+away from the path with raw inputs require a new path. Names and coordinates
+are recorded in `breadcrumbs.json`. During replay, an unsuccessful
+`return_to` or `advance_until` fails the run after recording the result.
+
+### Verify a route one landmark at a time
+
+Pass `--goal` to either playtest mode to stop at a visual landmark. This mode
+requires Python Pillow. The goal file names the target and lists screenshots
+from a known route, including other landmarks the player might revisit. Resolve
+screenshot paths relative to the goal file.
+
+```json
+{
+  "target": "next chamber",
+  "landmarks": {
+    "next chamber": ["views/chamber.png", "views/chamber-near.png"],
+    "starting terrace": ["views/terrace.png"],
+    "side door": ["views/side-door.png"]
+  },
+  "max_steps": 40,
+  "timeout": 300,
+  "max_visits": 3
+}
+```
+
+```bash
+./tools/playtest.py session /path/to/checkpoint --goal /path/to/goal.json
+```
+
+The runner compares the scenery after each command. Supply distinct views at
+the camera angles the route uses. An unknown view leaves the last recognized
+landmark in place. A return counts as another visit when a different landmark
+was recognized in between. `max_visits` includes the first visit. If the camera
+keeps showing unknown views, the command and wall-clock limits still apply.
+The clock starts after boot and includes time spent waiting for agent input.
+
+Read `summary.json` for the goal outcome, landmark visit counts, and the last
+screenshot. The runner exits successfully when it sees the target. A return to
+a landmark too many times, an exhausted budget, or the end of a route before
+the target produces a failed run with a specific outcome. `route.json` records
+the goal path so replay applies the same checks. Keep the goal file and its
+reference images available for future runs.
+
+### Explore from the end of a verified route
+
+Use `--continue-with` to replay a route to its verified target and then send
+live commands to the same game instance. The continuation file can name
+another target or set `"target": null` for an area you are exploring for the
+first time. List known landmarks such as the starting room and the way back.
+Set the continuation's own time, step, and revisit limits.
+
+```bash
+./tools/playtest.py run /path/to/route.json --continue-with /path/to/explore.json
+```
+
+Wait for the `handoff` response, then inspect its screenshot. Pick one visible
+exit, label the attempt, and move far enough to see what happens. Short inputs
+make it easier to distinguish walking, a camera turn, a blocked path, and a
+room transition.
+
+```jsonl
+{"label":"approach the opening by the railing","polls":90,"ly":24576}
+{"label":"check whether the opening leads down","observe":true}
+```
+
+Use `steps.jsonl` to review which exits were tried and what each input did.
+It records the action and label alongside the screenshot and last recognized
+landmark. Look for evidence of progression such as crossing an exit, a new
+encounter, or a changed objective. If a door stays closed, check its nearby
+interactions and encounter state before trying the door again. Record blocked
+exits and use the next untried path. Ask for review when the available views
+leave the route ambiguous.
+
+EOF ends exploration and produces `exploration_ended` when the continuation
+has no target. `continuation.json` contains the approach and the new inputs.
+Keep the original verified `route.json` as the starting point. To make a newly
+found segment reusable, add a target reference or a game-log assertion, then
+verify the route again from a fresh copy. If the game can save there, record a
+new checkpoint and confirm where it resumes before using it for another leg.
+
+### Read native player state and lock health during exploration
+
+Build the Too Human executable with the playtest hooks, then use `--telemetry`
+with either playtest mode. Each observation includes native position, distance
+since the previous observation, current and maximum health, and the saved map
+package. `checkpoint_flags` and `game_flags` report named flags from the
+character's native progress state, such as a checkpoint reached or an
+encounter cleared. Each observation also lists flags set or cleared since the
+previous fresh sample. The checkpoint map describes the saved location. Use
+position and confirmed landmarks for individual rooms within that map. If a
+movement command produces almost no displacement, try a different direction
+and check the next position before extending the move.
+
+Use `--lock-health` on a copied profile to enable both telemetry and the local
+player's native god-mode damage switches. The hook resolves the active pawn
+every time, including after a reload. Read `health_lock_active` to confirm
+protection after the character spawns. `damage_events` counts calls into the
+local pawn's damage handler during the run. The lock has been verified against
+enemy attacks in the Conan bridge encounter. Scripted deaths remain untested.
+
+```bash
+./tools/playtest.py run /path/to/route.json --continue-with /path/to/explore.json --lock-health
+```
+
+Use an `expect_flag` step to wait for native evidence of an objective or
+checkpoint. This example waits for the game's room-four goblin clear flag.
+
+```jsonl
+{"expect_flag":"GAME_F_W01_RM04_GOBLINS_CLEARED","timeout":30}
+```
+
+`player-state.json` is updated about five times per second. `steps.jsonl`
+keeps the snapshot associated with each screenshot and action. Position and
+flag values come from the USA retail executable used by this build. The hook
+checks the image and local actor types before using their fields.
+
+Bounded input uses `TOOHUMAN_INPUT_FILE` and `TOOHUMAN_INPUT_ACK`. The command
+file holds a decimal command number and poll count followed by the seven hex
+pad fields. The acknowledgment holds the command number, the first held poll,
+and the first neutral poll.
 
 ## Test fixtures
 

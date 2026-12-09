@@ -1,0 +1,180 @@
+diff -ruN a/include/rex/graphics/port_diag.h b/include/rex/graphics/port_diag.h
+--- a/include/rex/graphics/port_diag.h
++++ b/include/rex/graphics/port_diag.h
+@@ -1,6 +1,7 @@
+ #pragma once
+ 
+ #include <atomic>
++#include <cstdlib>
+ 
+ namespace rex::graphics {
+ 
+@@ -8,4 +9,15 @@
+ // Used to detect whether the title's render pump is actually running.
+ extern std::atomic<uint64_t> g_port_wp_count;
+ 
++// High-frequency [port-diag] traces are compiled in at INFO. Setting
++// TOOHUMAN_NO_PORT_DIAG=1 silences them; warnings, errors, and the 2 s VdSwap
++// heartbeat used by tools/launch.py stay enabled. Unset preserves the tracing.
++inline bool PortDiagLogEnabled() {
++  static const bool enabled = []() {
++    const char* value = std::getenv("TOOHUMAN_NO_PORT_DIAG");
++    return !(value && *value);
++  }();
++  return enabled;
++}
++
+ }  // namespace rex::graphics
+diff -ruN a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
+--- a/src/graphics/command_processor.cpp
++++ b/src/graphics/command_processor.cpp
+@@ -1057,7 +1057,8 @@
+   // bit31 clear. Confirms MakeCoherent completes and the CP is not wedged.
+   {
+     static uint32_t pd_wrm_count = 0;
+-    if (pd_wrm_count <= 40 || pd_wrm_count % 10000 == 0) {
++    if (PortDiagLogEnabled() &&
++        (pd_wrm_count <= 40 || pd_wrm_count % 10000 == 0)) {
+       REXGPU_INFO("[port-diag] WRM #{} reg={:#06x} is_memory={} ref={:#010x} mask={:#010x} wait={}",
+                   pd_wrm_count, poll_reg_addr, is_memory ? 1 : 0, ref, mask, wait_info & 0x7);
+     }
+@@ -1105,10 +1106,12 @@
+       }
+     }
+     if (poll_reg_addr >= 0x1F6A3000u && poll_reg_addr <= 0x1F6A3FFFu) {
+-      static uint32_t pd_mmio_log = 0;
+-      if (++pd_mmio_log <= 24 || pd_mmio_log % 50 == 0) {
+-        REXGPU_INFO("[port-diag] WRM-MMIO #{:08x} value={:08x} ref={:08x}", poll_reg_addr,
+-                    value, ref);
++      if (PortDiagLogEnabled()) {
++        static uint32_t pd_mmio_log = 0;
++        if (++pd_mmio_log <= 24 || pd_mmio_log % 50 == 0) {
++          REXGPU_INFO("[port-diag] WRM-MMIO #{:08x} value={:08x} ref={:08x}", poll_reg_addr,
++                      value, ref);
++        }
+       }
+     }
+     switch (wait_info & 0x7) {
+diff -ruN a/src/graphics/graphics_system.cpp b/src/graphics/graphics_system.cpp
+--- a/src/graphics/graphics_system.cpp
++++ b/src/graphics/graphics_system.cpp
+@@ -410,7 +410,7 @@
+     return;
+   }
+   // PORT DIAGNOSTIC: interrupt dispatch rate. Remove once game runs.
+-  {
++  if (PortDiagLogEnabled()) {
+     static uint64_t int_count = 0;
+     ++int_count;
+     if (int_count <= 4 || int_count % 120 == 1) {
+@@ -519,7 +519,8 @@
+           (!pd_vt_limit || pd_vt_count <= pd_vt_limit)) {
+         PortDiagWriteGuest32(memory_, pd_dev, pd_v);
+       }
+-      if (pd_vt_count <= 8 || pd_vt_count % 120 == 1) {
++      if (PortDiagLogEnabled() &&
++          (pd_vt_count <= 8 || pd_vt_count % 120 == 1)) {
+         uint32_t pd_target = 0;
+         PortDiagReadGuest32(memory_, pd_v + 1460u, &pd_target);
+         REXGPU_INFO("[port-diag] vtable HLE #{}: dev={:08x} [dev+0] {:08x} -> {:08x} "
+@@ -608,7 +609,8 @@
+       PortDiagWriteGuest32(memory_, pd_event_block + 8u, 13u);
+       PortDiagWriteGuest32(memory_, 0xFF6A2014u, pd_event_block);
+     }
+-    if (pd_inject_count <= 4 || pd_inject_count % 120 == 1) {
++    if (PortDiagLogEnabled() &&
++        (pd_inject_count <= 4 || pd_inject_count % 120 == 1)) {
+       REXGPU_INFO("[port-diag] payload injection dev={:08x} block={:08x} (#{})",
+                   pd_dev, pd_event_block, pd_inject_count);
+     }
+diff -ruN a/src/kernel/xam/xam_notify.cpp b/src/kernel/xam/xam_notify.cpp
+--- a/src/kernel/xam/xam_notify.cpp
++++ b/src/kernel/xam/xam_notify.cpp
+@@ -13,6 +13,7 @@
+ #include <rex/logging.h>
+ #include <rex/hook.h>
+ #include <rex/types.h>
++#include <rex/graphics/port_diag.h>
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/xnotifylistener.h>
+ #include <rex/system/xtypes.h>
+@@ -90,7 +91,8 @@
+ 
+   {
+     static uint32_t pd_notify_count = 0;
+-    if (dequeued || ++pd_notify_count <= 30 || pd_notify_count % 20 == 0) {
++    if (rex::graphics::PortDiagLogEnabled() &&
++        (dequeued || ++pd_notify_count <= 30 || pd_notify_count % 20 == 0)) {
+       REXKRNL_INFO("[port-diag] XNOTIFY #{} h={:08x} match={:08x} dequeued={} id={:08x}",
+                    pd_notify_count, uint32_t(handle), uint32_t(match_id), dequeued ? 1 : 0, id);
+     }
+diff -ruN a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
+--- a/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
++++ b/src/kernel/xboxkrnl/xboxkrnl_threading.cpp
+@@ -25,6 +25,7 @@
+ #include <rex/logging.h>
+ #include <rex/hook.h>
+ #include <rex/types.h>
++#include <rex/graphics/port_diag.h>
+ #include <rex/system/kernel_state.h>
+ #include <rex/system/function_dispatcher.h>
+ #include <rex/system/thread_state.h>
+@@ -51,6 +52,9 @@
+ }
+ 
+ void PortDiagWait(const char* kind, uint32_t obj, uint64_t timeout, bool has_timeout) {
++  if (!rex::graphics::PortDiagLogEnabled()) {
++    return;
++  }
+   auto* t = rex::system::XThread::GetCurrentThread();
+   uint32_t tid = t ? t->thread_id() : 0;
+   std::lock_guard<std::mutex> lock(g_portdiag_mutex);
+@@ -63,6 +67,9 @@
+ }
+ 
+ void PortDiagInit(uint32_t obj) {
++  if (!rex::graphics::PortDiagLogEnabled()) {
++    return;
++  }
+   std::lock_guard<std::mutex> lock(g_portdiag_mutex);
+   auto key = "INIT_" + std::to_string(obj);
+   if (g_portdiag_seen.insert(key).second) {
+@@ -70,6 +77,9 @@
+   }
+ }
+ void PortDiagSignal(const char* kind, uint32_t obj) {
++  if (!rex::graphics::PortDiagLogEnabled()) {
++    return;
++  }
+   auto* t = rex::system::XThread::GetCurrentThread();
+   uint32_t tid = t ? t->thread_id() : 0;
+   std::lock_guard<std::mutex> lock(g_portdiag_mutex);
+diff -ruN a/src/system/function_dispatcher.cpp b/src/system/function_dispatcher.cpp
+--- a/src/system/function_dispatcher.cpp
++++ b/src/system/function_dispatcher.cpp
+@@ -17,6 +17,7 @@
+ #include <rex/assert.h>
+ #include <rex/dbg.h>
+ #include <rex/logging.h>
++#include <rex/graphics/port_diag.h>
+ #include <rex/perf/counter.h>
+ #include <rex/memory.h>
+ #include <rex/ppc/context.h>
+@@ -74,7 +75,7 @@
+     return false;
+   }
+   // PORT DIAGNOSTIC: generic kernel import trace (first 40 calls per name).
+-  {
++  if (rex::graphics::PortDiagLogEnabled()) {
+     static std::unordered_map<PPCFunc*, const char*>* pd_names = nullptr;
+     static std::unordered_map<std::string, uint64_t>* pd_counts = nullptr;
+     if (!pd_names) {
+@@ -93,7 +94,7 @@
+     }
+   }
+   // PORT DIAGNOSTIC
+-  if (address == 0x82746D20) {
++  if (rex::graphics::PortDiagLogEnabled() && address == 0x82746D20) {
+     static uint64_t int_exec = 0;
+     ++int_exec;
+     if (int_exec <= 4 || int_exec % 600 == 1) {

@@ -168,24 +168,33 @@ index 4ce4f9b9..582e146d 100644
  
  #define REX_EXPORT_STUB(name) \
 diff --git a/include/rex/input/mnk/mnk_input_driver.h b/include/rex/input/mnk/mnk_input_driver.h
-index 2d36faa0..491ce58a 100644
+index 2d36faa0..d6880e90 100644
 --- a/include/rex/input/mnk/mnk_input_driver.h
 +++ b/include/rex/input/mnk/mnk_input_driver.h
-@@ -71,6 +71,13 @@ class MnkInputDriver final : public InputDriver,
+@@ -19,6 +19,7 @@
+ #include <mutex>
+ #include <queue>
+ #include <string>
++#include <string_view>
+ 
+ namespace rex::input::mnk {
+ 
+@@ -70,6 +71,14 @@ class MnkInputDriver final : public InputDriver,
+   /// keystroke for each pad button that changed. Call with state_mutex_ held
    /// after any key or mouse button moves.
    void RefreshBoundKeystrokesLocked();
- 
++  bool IsBindPressedLocked(std::string_view bind) const;
++
 +  // Refreshes the cached bind strings from the cvar values. The cvars are
 +  // settable at runtime from the settings overlay while the guest thread reads
 +  // them, and a concurrent std::string assignment is a data race that corrupts
 +  // the heap, so the guest thread never reads the cvars directly. Called from
 +  // the UI thread, and from the first GetDeviceState if that never happened.
 +  void RefreshBindSnapshotFromUIThread();
-+
+ 
    // Called from the guest thread. The rest of the capture path stays on the UI
    // thread, since every Window call in it reaches SDL.
-   void QueueMouseCaptureUpdate(bool should_capture);
-@@ -86,6 +93,17 @@ class MnkInputDriver final : public InputDriver,
+@@ -86,6 +95,20 @@ class MnkInputDriver final : public InputDriver,
    std::mutex state_mutex_;
    bool key_down_[256] = {};
  
@@ -195,6 +204,9 @@ index 2d36faa0..491ce58a 100644
 +  struct BindSnapshot {
 +    std::string keys[24];
 +    std::string look_key;
++    bool always_look = false;
++    std::string melee_key;
++    bool shift_as_action = false;
 +    bool valid = false;
 +  };
 +  BindSnapshot bind_snapshot_;
@@ -216,10 +228,10 @@ index 53723830..63e75f93 100644
  REXCVAR_DECLARE(int32_t, window_height);
  REXCVAR_DECLARE(bool, fullscreen);
 diff --git a/include/rex/ui/imgui_dialog.h b/include/rex/ui/imgui_dialog.h
-index a7ab6b30..0cc5f7b4 100644
+index a7ab6b30..59f17c81 100644
 --- a/include/rex/ui/imgui_dialog.h
 +++ b/include/rex/ui/imgui_dialog.h
-@@ -37,6 +37,12 @@ class ImGuiDialog {
+@@ -37,10 +37,17 @@ class ImGuiDialog {
    // A fence to signal when the dialog is closed.
    void Then(rex::thread::Fence* fence);
  
@@ -232,15 +244,19 @@ index a7ab6b30..0cc5f7b4 100644
    void Draw();
  
   protected:
-@@ -45,6 +51,8 @@ class ImGuiDialog {
+   ImGuiDialog(ImGuiDrawer* imgui_drawer);
++  ImGuiDialog(ImGuiDrawer* imgui_drawer, bool captures_input);
+ 
    ImGuiDrawer* imgui_drawer() const { return imgui_drawer_; }
    ImGuiIO& GetIO();
+@@ -53,6 +60,7 @@ class ImGuiDialog {
+   virtual void OnDraw(ImGuiIO& io) { (void)io; }
  
-+  bool captures_input_ = false;
-+
-   // Closes the dialog and returns to any waiters.
-   void Close();
- 
+  private:
++  const bool captures_input_;
+   ImGuiDrawer* imgui_drawer_ = nullptr;
+   bool has_close_pending_ = false;
+   std::vector<rex::thread::Fence*> waiting_fences_;
 diff --git a/include/rex/ui/imgui_drawer.h b/include/rex/ui/imgui_drawer.h
 index a570fa00..4f794291 100644
 --- a/include/rex/ui/imgui_drawer.h
@@ -790,7 +806,7 @@ index 4c57a185..60f8eaed 100644
  void HostPathFile::Destroy() {
    delete this;
 diff --git a/src/graphics/command_processor.cpp b/src/graphics/command_processor.cpp
-index a7443756..80728cdb 100644
+index a7443756..017be96e 100644
 --- a/src/graphics/command_processor.cpp
 +++ b/src/graphics/command_processor.cpp
 @@ -12,7 +12,9 @@
@@ -956,7 +972,7 @@ index a7443756..80728cdb 100644
    IssueSwap(frontbuffer_ptr, frontbuffer_width, frontbuffer_height);
  
    ++counter_;
-@@ -989,13 +1053,33 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -989,13 +1053,50 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
  
    bool is_memory = (wait_info & 0x10) != 0;
  
@@ -989,10 +1005,27 @@ index a7443756..80728cdb 100644
 +        value = *reinterpret_cast<uint32_t*>(pd_cell);
 +        value = xenos::GpuSwap(value, static_cast<xenos::Endian>(poll_reg_addr & 0x3));
 +      }
++      // The same cell is also the submission doorbell: each command buffer
++      // starts by waiting for it to become 1, which the guest driver writes
++      // when it submits. If the CP fetches the buffer before the guest rings
++      // the doorbell (e.g. the guest is blocked on a fence the CP has not
++      // completed yet), the wait never resolves and both sides deadlock.
++      // Emulate the missing ring so the CP can finish the frame, signal its
++      // fences, and unblock the guest.
++      if ((poll_reg_addr & ~uint32_t(0x3)) == 0x1F6A3004u && (wait_info & 0x7) == 0x3 &&
++          ref == 1 && value == 0) {
++        memory::store_and_swap<uint32_t>(pd_cell, 1u);
++        value = *reinterpret_cast<uint32_t*>(pd_cell);
++        value = xenos::GpuSwap(value, static_cast<xenos::Endian>(poll_reg_addr & 0x3));
++        static uint32_t pd_doorbell_count = 0;
++        if (++pd_doorbell_count <= 20 || pd_doorbell_count % 1000 == 0) {
++          REXGPU_INFO("[port-diag] doorbell synthesized (#{})", pd_doorbell_count);
++        }
++      }
      } else {
        value = ReadRegisterValue(poll_reg_addr);
        if (poll_reg_addr == XE_GPU_REG_COHER_STATUS_HOST) {
-@@ -1003,6 +1087,13 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
+@@ -1003,6 +1104,13 @@ bool CommandProcessor::ExecutePacketType3_WAIT_REG_MEM(memory::RingBuffer* reade
          value = ReadRegisterValue(poll_reg_addr);
        }
      }
@@ -1479,7 +1512,7 @@ index ecbd940d..08e80064 100644
  
    xenos::ClampMode fetch_clamp_x, fetch_clamp_y, fetch_clamp_z;
 diff --git a/src/input/mnk/mnk_input_driver.cpp b/src/input/mnk/mnk_input_driver.cpp
-index 3d2c3781..991785e3 100644
+index 3d2c3781..93d35f50 100644
 --- a/src/input/mnk/mnk_input_driver.cpp
 +++ b/src/input/mnk/mnk_input_driver.cpp
 @@ -13,6 +13,7 @@
@@ -1490,7 +1523,7 @@ index 3d2c3781..991785e3 100644
  #include <rex/ui/keybinds.h>
  #include <rex/ui/virtual_key.h>
  #include <rex/ui/window.h>
-@@ -29,6 +30,16 @@ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
+@@ -29,6 +30,22 @@ REXCVAR_DEFINE_BOOL(mnk_mouse, false, "Input",
                      "from the keybind_rstick_* keys only");
  REXCVAR_DEFINE_DOUBLE(mnk_sensitivity, 1.0, "Input", "Mouse sensitivity for right stick")
      .range(0.01, 10.0);
@@ -1500,6 +1533,12 @@ index 3d2c3781..991785e3 100644
 +REXCVAR_DEFINE_STRING(mnk_look_key, "RMB", "Input",
 +                      "Hold this key/button to free-look with the mouse; release taps LT to "
 +                      "re-center the camera");
++REXCVAR_DEFINE_BOOL(mnk_always_look, false, "Input",
++                    "Rotate the camera with mouse motion without holding a look button");
++REXCVAR_DEFINE_BOOL(mnk_shift_as_action, false, "Input",
++                    "Allow plain bindings while Shift is held, so Shift can be a gameplay key");
++REXCVAR_DEFINE_STRING(mnk_melee_key, "", "Input/Keybinds/Controller",
++                      "Melee toward the camera view");
 +REXCVAR_DEFINE_INT32(mnk_look_trigger_level, 48, "Input",
 +                     "Partial LT value reported while free-looking so the title enters look "
 +                     "mode without crossing its secondary-fire threshold")
@@ -1507,7 +1546,33 @@ index 3d2c3781..991785e3 100644
  
  REXCVAR_DEFINE_STRING(keybind_a, "Semicolon,Space", "Input/Keybinds/Controller", "A button");
  REXCVAR_DEFINE_STRING(keybind_b, "Quote,Backspace", "Input/Keybinds/Controller", "B button");
-@@ -307,8 +318,20 @@ bool IsMouseLookActive() {
+@@ -77,9 +94,8 @@ constexpr size_t kMaxQueuedKeystrokes = 256;
+ // Bind values are a comma-separated list of alternatives, each optionally
+ // carrying modifier prefixes: "Q,I" or "Shift+W". Modifier matching is exact,
+ // so "Up" stays silent while Shift is held and "Shift+Up" stays silent without
+-// it. That is what lets the D-pad share the arrow keys. A consequence is
+-// that binding a bare modifier name ("Shift") can never fire, since holding it
+-// makes the live mask non-zero while the bind wants zero.
++// it. That is what lets the D-pad share the arrow keys. A layout that uses
++// Shift as a gameplay key can opt in to letting plain binds stay active.
+ constexpr uint8_t kModShift = 1u << 0;
+ constexpr uint8_t kModCtrl = 1u << 1;
+ constexpr uint8_t kModAlt = 1u << 2;
+@@ -131,8 +147,12 @@ std::string_view TrimSpaces(std::string_view s) {
+   return s;
+ }
+ 
+-bool TokenPressed(const bool (&key_down)[256], std::string_view token, uint8_t live_mods) {
++bool TokenPressed(const bool (&key_down)[256], std::string_view token, uint8_t live_mods,
++                  bool shift_as_action) {
+   uint8_t want = TakeModifiers(token);
++  if (want == 0 && shift_as_action) {
++    live_mods &= ~kModShift;
++  }
+   if (want != live_mods) {
+     return false;
+   }
+@@ -307,8 +327,20 @@ bool IsMouseLookActive() {
    return mouse_look_active.load(std::memory_order_relaxed);
  }
  
@@ -1529,7 +1594,29 @@ index 3d2c3781..991785e3 100644
  
  MnkInputDriver::~MnkInputDriver() {
    // Detach handled by OnClosing; if window outlives the driver, clean up here.
-@@ -437,7 +460,7 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+@@ -363,9 +395,9 @@ static bool IsPassthroughEnabled() {
+   return REXCVAR_GET(mnk_passthrough);
+ }
+ 
+-static bool IsBindPressed(const bool (&key_down)[256], const std::string& cvar_val) {
+-  const uint8_t live_mods = LiveModifiers(key_down);
+-  std::string_view rest(cvar_val);
++bool MnkInputDriver::IsBindPressedLocked(std::string_view bind) const {
++  const uint8_t live_mods = LiveModifiers(key_down_);
++  std::string_view rest = bind;
+   while (!rest.empty()) {
+     size_t comma = rest.find(',');
+     std::string_view token = rest.substr(0, comma);
+@@ -375,7 +407,7 @@ static bool IsBindPressed(const bool (&key_down)[256], const std::string& cvar_v
+       rest.remove_prefix(comma + 1);
+     }
+     token = TrimSpaces(token);
+-    if (!token.empty() && TokenPressed(key_down, token, live_mods)) {
++    if (!token.empty() && TokenPressed(key_down_, token, live_mods, bind_snapshot_.shift_as_action)) {
+       return true;
+     }
+   }
+@@ -437,7 +469,7 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
  
    // Mouse look is opt in. Without this gate, keyboard input alone would hide
    // and lock the cursor, breaking the ImGui overlays.
@@ -1538,7 +1625,7 @@ index 3d2c3781..991785e3 100644
                            has_focus_ && is_active());
  
    if (!is_active() || !has_focus_) {
-@@ -448,66 +471,109 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
+@@ -448,66 +480,112 @@ X_RESULT MnkInputDriver::GetDeviceState(DeviceId id, X_INPUT_STATE* out_state) {
      return X_ERROR_SUCCESS;
    }
  
@@ -1547,6 +1634,7 @@ index 3d2c3781..991785e3 100644
 +  // key so releasing one in the overlay doesn't look like a press when the
 +  // overlay closes.
 +  if (rex::ui::IsHostUiInputCapturing()) {
++    bind_snapshot_dirty_.store(true, std::memory_order_relaxed);
 +    {
 +      std::lock_guard lock(state_mutex_);
 +      std::memset(key_down_, 0, sizeof(key_down_));
@@ -1562,16 +1650,8 @@ index 3d2c3781..991785e3 100644
 +    return X_ERROR_SUCCESS;
 +  }
 +
-+  // Bring the snapshot up to date if the settings overlay changed anything.
-+  // The refresh itself must happen outside the guest's read, or the guest would
-+  // be the one copying cvar strings concurrently with the setter.
-+  if (rex::ui::IsHostUiInputCapturing()) {
-+    // Edits happen while the overlay is open, and the overlay hides the game,
-+    // so the bindings only have to be re-read when it closes. Marking the
-+    // snapshot dirty here makes the first poll afterwards do that, once,
-+    // instead of re-reading every bind on every poll.
-+    bind_snapshot_dirty_.store(true, std::memory_order_relaxed);
-+  } else if (bind_snapshot_dirty_.load(std::memory_order_relaxed)) {
++  // Pick up edits on the first poll after the overlay closes.
++  if (bind_snapshot_dirty_.load(std::memory_order_relaxed)) {
 +    RefreshBindSnapshotFromUIThread();
 +  }
 +
@@ -1580,102 +1660,112 @@ index 3d2c3781..991785e3 100644
  
    uint16_t buttons = 0;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_a)))
-+  if (IsBindPressed(key_down_, binds[0]))
++  if (IsBindPressedLocked(binds[0]))
      buttons |= X_INPUT_GAMEPAD_A;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_b)))
-+  if (IsBindPressed(key_down_, binds[1]))
++  if (IsBindPressedLocked(binds[1]))
      buttons |= X_INPUT_GAMEPAD_B;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_x)))
-+  if (IsBindPressed(key_down_, binds[2]))
++  if (IsBindPressedLocked(binds[2]))
      buttons |= X_INPUT_GAMEPAD_X;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_y)))
-+  if (IsBindPressed(key_down_, binds[3]))
++  if (IsBindPressedLocked(binds[3]))
      buttons |= X_INPUT_GAMEPAD_Y;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_left_shoulder)))
-+  if (IsBindPressed(key_down_, binds[4]))
++  if (IsBindPressedLocked(binds[4]))
      buttons |= X_INPUT_GAMEPAD_LEFT_SHOULDER;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_right_shoulder)))
-+  if (IsBindPressed(key_down_, binds[5]))
++  if (IsBindPressedLocked(binds[5]))
      buttons |= X_INPUT_GAMEPAD_RIGHT_SHOULDER;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_press)))
-+  if (IsBindPressed(key_down_, binds[8]))
++  if (IsBindPressedLocked(binds[8]))
      buttons |= X_INPUT_GAMEPAD_LEFT_THUMB;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_press)))
-+  if (IsBindPressed(key_down_, binds[9]))
++  if (IsBindPressedLocked(binds[9]))
      buttons |= X_INPUT_GAMEPAD_RIGHT_THUMB;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_back)))
-+  if (IsBindPressed(key_down_, binds[10]))
++  if (IsBindPressedLocked(binds[10]))
      buttons |= X_INPUT_GAMEPAD_BACK;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_start)))
-+  if (IsBindPressed(key_down_, binds[11]))
++  if (IsBindPressedLocked(binds[11]))
      buttons |= X_INPUT_GAMEPAD_START;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_guide)))
 -    buttons |= X_INPUT_GAMEPAD_GUIDE;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_up)))
-+  if (IsBindPressed(key_down_, binds[12]))
++  if (IsBindPressedLocked(binds[12]))
      buttons |= X_INPUT_GAMEPAD_DPAD_UP;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_down)))
-+  if (IsBindPressed(key_down_, binds[13]))
++  if (IsBindPressedLocked(binds[13]))
      buttons |= X_INPUT_GAMEPAD_DPAD_DOWN;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_left)))
-+  if (IsBindPressed(key_down_, binds[14]))
++  if (IsBindPressedLocked(binds[14]))
      buttons |= X_INPUT_GAMEPAD_DPAD_LEFT;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_dpad_right)))
-+  if (IsBindPressed(key_down_, binds[15]))
++  if (IsBindPressedLocked(binds[15]))
      buttons |= X_INPUT_GAMEPAD_DPAD_RIGHT;
  
 -  uint8_t lt = IsBindPressed(key_down_, REXCVAR_GET(keybind_left_trigger)) ? 0xFF : 0;
 -  uint8_t rt = IsBindPressed(key_down_, REXCVAR_GET(keybind_right_trigger)) ? 0xFF : 0;
-+  uint8_t lt = IsBindPressed(key_down_, binds[6]) ? 0xFF : 0;
-+  uint8_t rt = IsBindPressed(key_down_, binds[7]) ? 0xFF : 0;
++  uint8_t lt = IsBindPressedLocked(binds[6]) ? 0xFF : 0;
++  uint8_t rt = IsBindPressedLocked(binds[7]) ? 0xFF : 0;
 +
-+  // A dedicated look key (default RMB) reports a partial LT rather than a full
-+  // press: enough for Too Human's LT free-look mode, below secondary fire.
-+  const bool look_held = IsBindPressed(key_down_, bind_snapshot_.look_key);
-+  if (look_held && REXCVAR_GET(mnk_look_on_left_trigger)) {
-+    lt = std::max<uint8_t>(lt, static_cast<uint8_t>(REXCVAR_GET(mnk_look_trigger_level)));
-+  }
++  const bool mouse_look_enabled = REXCVAR_GET(mnk_mouse) && IsMouseLookEffective();
++  const bool always_look = bind_snapshot_.always_look;
++  const bool look_held = !always_look && IsBindPressedLocked(bind_snapshot_.look_key);
  
    int32_t lx = 0;
    int32_t ly = 0;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_left)))
-+  if (IsBindPressed(key_down_, binds[18]))
++  if (IsBindPressedLocked(binds[18]))
      lx -= INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_right)))
-+  if (IsBindPressed(key_down_, binds[19]))
++  if (IsBindPressedLocked(binds[19]))
      lx += INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_up)))
-+  if (IsBindPressed(key_down_, binds[16]))
++  if (IsBindPressedLocked(binds[16]))
      ly += INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_lstick_down)))
-+  if (IsBindPressed(key_down_, binds[17]))
++  if (IsBindPressedLocked(binds[17]))
      ly -= INT16_MAX;
  
    int32_t rx = 0;
    int32_t ry = 0;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_left)))
-+  if (IsBindPressed(key_down_, binds[22]))
++  if (IsBindPressedLocked(binds[22]))
      rx -= INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_right)))
-+  if (IsBindPressed(key_down_, binds[23]))
++  if (IsBindPressedLocked(binds[23]))
      rx += INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_up)))
-+  if (IsBindPressed(key_down_, binds[20]))
++  if (IsBindPressedLocked(binds[20]))
      ry += INT16_MAX;
 -  if (IsBindPressed(key_down_, REXCVAR_GET(keybind_rstick_down)))
-+  if (IsBindPressed(key_down_, binds[21]))
++  if (IsBindPressedLocked(binds[21]))
      ry -= INT16_MAX;
  
 -  if (REXCVAR_GET(mnk_mouse) && IsMouseLookActive()) {
-+  // Too Human free-look is hold LT + right stick; a tap of LT re-centers.
-+  // Keep mouse motion out of the right stick unless the look key is held, so
-+  // ordinary mouse movement doesn't swing the melee stick.
-+  if (REXCVAR_GET(mnk_mouse) && IsMouseLookEffective() &&
-+      (!REXCVAR_GET(mnk_look_on_left_trigger) || look_held)) {
++  // Up on the attack stick points into the camera view. Center movement
++  // during this shortcut so it does not produce a Fierce/Finisher input.
++  if (!look_held && lt == 0 && rt == 0 && rx == 0 && ry == 0 &&
++      IsBindPressedLocked(bind_snapshot_.melee_key)) {
++    ry = INT16_MAX;
++    lx = 0;
++    ly = 0;
++  }
++
++  // The game multiplexes the right stick between camera and combat. Reserve
++  // it for deliberate keyboard input during attacks. Partial LT enables the
++  // camera without firing, and a full LT press takes priority.
++  const bool look_on_lt = REXCVAR_GET(mnk_look_on_left_trigger);
++  const bool mouse_camera = always_look && mouse_look_enabled && rx == 0 && ry == 0;
++  if (mouse_camera || (look_held && look_on_lt)) {
++    lt = std::max<uint8_t>(lt, static_cast<uint8_t>(REXCVAR_GET(mnk_look_trigger_level)));
++  }
++  if (mouse_look_enabled && (always_look ? mouse_camera : (!look_on_lt || look_held))) {
      double sensitivity = REXCVAR_GET(mnk_sensitivity);
      constexpr double kBaseScale = 200.0;
      rx += static_cast<int32_t>(double(mouse_dx_) * sensitivity * kBaseScale);
-@@ -605,10 +671,13 @@ void MnkInputDriver::EnqueueRawKeystroke(const rex::ui::KeyEvent& e, bool down)
+@@ -605,10 +683,13 @@ void MnkInputDriver::EnqueueRawKeystroke(const rex::ui::KeyEvent& e, bool down)
  }
  
  void MnkInputDriver::RefreshBoundKeystrokesLocked() {
@@ -1688,11 +1778,11 @@ index 3d2c3781..991785e3 100644
 -  for (size_t i = 0; i < binds.size(); i++) {
 -    if (IsBindPressed(key_down_, binds[i].keys)) {
 +  for (size_t i = 0; i < kBindCount; i++) {
-+    if (IsBindPressed(key_down_, binds[i])) {
++    if (IsBindPressedLocked(binds[i])) {
        pressed |= uint32_t(1) << i;
      }
    }
-@@ -620,14 +689,62 @@ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
+@@ -620,14 +701,65 @@ void MnkInputDriver::RefreshBoundKeystrokesLocked() {
    if (!changed) {
      return;
    }
@@ -1750,6 +1840,9 @@ index 3d2c3781..991785e3 100644
 +  bind_snapshot_.keys[22] = rex::cvar::GetFlagByName("keybind_rstick_left");
 +  bind_snapshot_.keys[23] = rex::cvar::GetFlagByName("keybind_rstick_right");
 +  bind_snapshot_.look_key = rex::cvar::GetFlagByName("mnk_look_key");
++  bind_snapshot_.always_look = rex::cvar::GetFlagByName("mnk_always_look") == "true";
++  bind_snapshot_.melee_key = rex::cvar::GetFlagByName("mnk_melee_key");
++  bind_snapshot_.shift_as_action = rex::cvar::GetFlagByName("mnk_shift_as_action") == "true";
 +  bind_snapshot_.valid = true;
 +  bind_snapshot_dirty_.store(false, std::memory_order_relaxed);
 +}
@@ -1788,22 +1881,69 @@ index f153b69e..0407d027 100644
  
    if (buffer_size_ptr) {
 diff --git a/src/kernel/xam/xam_input.cpp b/src/kernel/xam/xam_input.cpp
-index 80c3634f..740d93fd 100644
+index 80c3634f..8b86ffea 100644
 --- a/src/kernel/xam/xam_input.cpp
 +++ b/src/kernel/xam/xam_input.cpp
-@@ -9,6 +9,11 @@
+@@ -9,6 +9,13 @@
   * @modified    Tom Clay, 2026 - Adapted for ReXGlue runtime
   */
  
++#include <array>
 +#include <atomic>
 +#include <cstdlib>
 +#include <cstring>
 +#include <fstream>
++#include <mutex>
 +
  #include <rex/input/input.h>
  #include <rex/input/input_system.h>
  #include <rex/kernel/xam/private.h>
-@@ -93,6 +98,126 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
+@@ -34,6 +41,44 @@ using rex::input::X_INPUT_VIBRATION;
+ constexpr uint32_t XINPUT_FLAG_GAMEPAD = 0x01;
+ constexpr uint32_t XINPUT_FLAG_ANY_USER = 1 << 30;
+ 
++// A command holds one pad state for a fixed number of player-zero polls.
++// Acknowledge only when delivering the first neutral poll after the hold.
++class BoundedPadInput {
++ public:
++  std::array<int, 7> Poll(const char* command_path, const char* ack_path, uint32_t poll) {
++    if (acknowledge_) {
++      std::ofstream ack(ack_path, std::ios::trunc);
++      ack << sequence_ << ' ' << first_poll_ << ' ' << (sequence_ ? poll : 0) << '\n';
++      acknowledge_ = false;
++      return {};
++    }
++    if (!remaining_) {
++      std::ifstream command(command_path);
++      uint64_t sequence;
++      uint32_t polls;
++      std::array<int, 7> state;
++      if (!(command >> sequence >> polls >> std::hex >> state[0] >> state[1] >> state[2] >>
++            state[3] >> state[4] >> state[5] >> state[6]) ||
++          sequence <= sequence_ || polls == 0 || polls > 6000) {
++        return {};
++      }
++      sequence_ = sequence;
++      first_poll_ = poll;
++      remaining_ = polls;
++      state_ = state;
++    }
++    acknowledge_ = --remaining_ == 0;
++    return state_;
++  }
++
++ private:
++  bool acknowledge_ = true;
++  uint64_t sequence_ = 0;
++  uint32_t first_poll_ = 0;
++  uint32_t remaining_ = 0;
++  std::array<int, 7> state_{};
++};
++
+ rex::input::InputSystem* input_system() {
+   return static_cast<rex::input::InputSystem*>(REX_KERNEL_STATE()->emulator()->input_system());
+ }
+@@ -93,6 +138,143 @@ u32 XamInputGetCapabilitiesEx_entry(u32 unk, u32 user_index, u32 flags,
  
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputgetstate(v=vs.85).aspx
  u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> input_state) {
@@ -1828,8 +1968,14 @@ index 80c3634f..740d93fd 100644
 +  // TOOHUMAN_INPUT_REPLAY=<path> feeds those lines back instead of the live
 +  // pad/file and ignores TOOHUMAN_INPUT_FILE until the recording runs out.
 +  static const char* pd_input_file = std::getenv("TOOHUMAN_INPUT_FILE");
++  static const char* pd_input_ack = pd_input_file ? std::getenv("TOOHUMAN_INPUT_ACK") : nullptr;
 +  static const char* pd_record_path = std::getenv("TOOHUMAN_INPUT_RECORD");
-+  static const char* pd_replay_path = std::getenv("TOOHUMAN_INPUT_REPLAY");
++  static const char* pd_replay_path = pd_input_ack ? nullptr : std::getenv("TOOHUMAN_INPUT_REPLAY");
++  static std::mutex pd_command_mutex;
++  std::unique_lock command_lock(pd_command_mutex, std::defer_lock);
++  if (pd_input_ack) {
++    command_lock.lock();
++  }
 +  static std::ofstream* pd_record_stream = nullptr;
 +  static std::ifstream* pd_replay_stream = nullptr;
 +  static bool pd_replay_done = false;
@@ -1874,7 +2020,18 @@ index 80c3634f..740d93fd 100644
 +        REXKRNL_INFO("[port-diag] input replay finished at poll #{}", pd_packet);
 +      }
 +    }
-+    if (!have_state && pd_input_file) {
++    if (pd_input_ack) {
++      static BoundedPadInput bounded_pad;
++      const auto state = bounded_pad.Poll(pd_input_file, pd_input_ack, pd_packet + 1);
++      buttons = state[0];
++      lx = state[1];
++      ly = state[2];
++      rx = state[3];
++      ry = state[4];
++      lt = state[5];
++      rt = state[6];
++      have_state = true;
++    } else if (!have_state && pd_input_file) {
 +      std::ifstream f(pd_input_file);
 +      if (f) {
 +        f >> std::hex >> buttons >> lx >> ly >> rx >> ry >> lt >> rt;
@@ -1930,7 +2087,7 @@ index 80c3634f..740d93fd 100644
    // Games call this with a NULL state ptr, probably as a query.
    static int call_count = 0;
    if (++call_count <= 5) {
-@@ -112,7 +237,30 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
+@@ -112,7 +294,30 @@ u32 XamInputGetState_entry(u32 user_index, u32 flags, ppc_ptr_t<X_INPUT_STATE> i
    }
  
    auto* is = input_system();
@@ -1962,7 +2119,7 @@ index 80c3634f..740d93fd 100644
  }
  
  // https://msdn.microsoft.com/en-us/library/windows/desktop/microsoft.directx_sdk.reference.xinputsetstate(v=vs.85).aspx
-@@ -164,6 +312,73 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
+@@ -164,6 +369,73 @@ u32 XamInputGetKeystrokeEx_entry(mapped_u32 user_index_ptr, u32 flags,
      return X_ERROR_BAD_ARGUMENTS;
    }
  
@@ -2530,6 +2687,22 @@ index 76cc8776..ed0f26b1 100644
      return false;
    }
  
+diff --git a/src/ui/imgui_dialog.cpp b/src/ui/imgui_dialog.cpp
+index 20cec486..ab7d3dfd 100644
+--- a/src/ui/imgui_dialog.cpp
++++ b/src/ui/imgui_dialog.cpp
+@@ -18,7 +18,10 @@
+ namespace rex {
+ namespace ui {
+ 
+-ImGuiDialog::ImGuiDialog(ImGuiDrawer* imgui_drawer) : imgui_drawer_(imgui_drawer) {
++ImGuiDialog::ImGuiDialog(ImGuiDrawer* imgui_drawer) : ImGuiDialog(imgui_drawer, false) {}
++
++ImGuiDialog::ImGuiDialog(ImGuiDrawer* imgui_drawer, bool captures_input)
++    : captures_input_(captures_input), imgui_drawer_(imgui_drawer) {
+   imgui_drawer_->AddDialog(this);
+ }
+ 
 diff --git a/src/ui/imgui_drawer.cpp b/src/ui/imgui_drawer.cpp
 index f270f3c0..5975e1b3 100644
 --- a/src/ui/imgui_drawer.cpp
@@ -2647,66 +2820,60 @@ index f270f3c0..5975e1b3 100644
  
  void ImGuiDrawer::PlatformSetImeData(ImGuiContext* context, ImGuiViewport* viewport,
 diff --git a/src/ui/overlay/achievements_overlay.cpp b/src/ui/overlay/achievements_overlay.cpp
-index e886a88c..eed0d206 100644
+index e886a88c..b73d74eb 100644
 --- a/src/ui/overlay/achievements_overlay.cpp
 +++ b/src/ui/overlay/achievements_overlay.cpp
-@@ -23,7 +23,9 @@ AchievementsOverlayDialog::AchievementsOverlayDialog(ImGuiDrawer* imgui_drawer,
+@@ -21,7 +21,7 @@ AchievementsOverlayDialog::AchievementsOverlayDialog(ImGuiDrawer* imgui_drawer,
+                                                      ImmediateDrawer* immediate_drawer,
+                                                      rex::Runtime* runtime,
                                                       rex::system::AchievementManager* achievements)
-     : ImGuiDialog(imgui_drawer),
+-    : ImGuiDialog(imgui_drawer),
++    : ImGuiDialog(imgui_drawer, true),
        achievements_(achievements),
--      icon_cache_(immediate_drawer, runtime) {}
-+      icon_cache_(immediate_drawer, runtime) {
-+  captures_input_ = true;
-+}
- 
- AchievementsOverlayDialog::~AchievementsOverlayDialog() {}
+       icon_cache_(immediate_drawer, runtime) {}
  
 diff --git a/src/ui/overlay/console_overlay.cpp b/src/ui/overlay/console_overlay.cpp
-index d70c1a1a..66553aee 100644
+index d70c1a1a..997f4837 100644
 --- a/src/ui/overlay/console_overlay.cpp
 +++ b/src/ui/overlay/console_overlay.cpp
-@@ -24,7 +24,9 @@ static ImVec4 LevelColor(spdlog::level::level_enum level, const ConsoleStyle& st
+@@ -24,7 +24,8 @@ static ImVec4 LevelColor(spdlog::level::level_enum level, const ConsoleStyle& st
  }
  
  ConsoleDialog::ConsoleDialog(ImGuiDrawer* imgui_drawer, std::shared_ptr<rex::LogCaptureSink> sink)
 -    : ImGuiDialog(imgui_drawer), sink_(std::move(sink)) {}
-+    : ImGuiDialog(imgui_drawer), sink_(std::move(sink)) {
-+  captures_input_ = true;
++    : ImGuiDialog(imgui_drawer, true), sink_(std::move(sink)) {
 +}
  
  ConsoleDialog::~ConsoleDialog() {}
  
 diff --git a/src/ui/overlay/debug_overlay.cpp b/src/ui/overlay/debug_overlay.cpp
-index 43d6c061..580d98fb 100644
+index 43d6c061..3b4dd911 100644
 --- a/src/ui/overlay/debug_overlay.cpp
 +++ b/src/ui/overlay/debug_overlay.cpp
-@@ -20,7 +20,9 @@
+@@ -20,7 +20,8 @@
  namespace rex::ui {
  
  DebugOverlayDialog::DebugOverlayDialog(ImGuiDrawer* imgui_drawer, FrameStatsProvider stats_provider)
 -    : ImGuiDialog(imgui_drawer), stats_provider_(std::move(stats_provider)) {}
-+    : ImGuiDialog(imgui_drawer), stats_provider_(std::move(stats_provider)) {
-+  captures_input_ = true;
++    : ImGuiDialog(imgui_drawer, true), stats_provider_(std::move(stats_provider)) {
 +}
  
  DebugOverlayDialog::~DebugOverlayDialog() {}
  
 diff --git a/src/ui/overlay/settings_overlay.cpp b/src/ui/overlay/settings_overlay.cpp
-index 4ede1074..fb4da816 100644
+index 4ede1074..a4bfac81 100644
 --- a/src/ui/overlay/settings_overlay.cpp
 +++ b/src/ui/overlay/settings_overlay.cpp
-@@ -25,7 +25,9 @@
+@@ -25,7 +25,7 @@
  namespace rex::ui {
  
  SettingsDialog::SettingsDialog(ImGuiDrawer* imgui_drawer, std::filesystem::path config_path)
 -    : ImGuiDialog(imgui_drawer), config_path_(std::move(config_path)) {}
-+    : ImGuiDialog(imgui_drawer), config_path_(std::move(config_path)) {
-+  captures_input_ = true;
-+}
++    : ImGuiDialog(imgui_drawer, true), config_path_(std::move(config_path)) {}
  
  SettingsDialog::~SettingsDialog() {}
  
-@@ -232,7 +234,9 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
+@@ -232,7 +232,9 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
          if (depth > 0)
            ImGui::Unindent(8.0f);
        } else {
@@ -2717,7 +2884,7 @@ index 4ede1074..fb4da816 100644
          ImGuiTreeNodeFlags flags = ImGuiTreeNodeFlags_DefaultOpen | ImGuiTreeNodeFlags_OpenOnArrow;
          if (node.has_direct_entries) {
            // Can be selected as well as expanded
-@@ -240,9 +244,13 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
+@@ -240,9 +242,13 @@ void SettingsDialog::OnDraw(ImGuiIO& /*io*/) {
              flags |= ImGuiTreeNodeFlags_Selected;
          }
          bool open = ImGui::TreeNodeEx(node.label.c_str(), flags);
