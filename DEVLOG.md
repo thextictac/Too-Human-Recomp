@@ -2846,3 +2846,18 @@ and a fresh cold boot per trial.
   opens); look for an "exit light"/prompt elsewhere in the clearing; or confirm via an
   alternate route. Do not "SAVE & QUIT" while experimenting (it can overwrite the
   checkpoint).
+- **Paused for PC handoff (2026-12-09).** The in-game **pause-ring SAVE GAME is
+  unavailable in cyberspace** — the harness `save` action returned
+  *"could not find Save Game on the pause ring"* and did not write `TH1_SaveGame0`
+  (still md5 `5fbbfae5…`, the earlier pause-ring autosave). `start` in this area
+  plays a short scripted camera vision rather than opening the ring. To preserve the
+  run without risky blind menu navigation, the **whole profile was snapshotted** to
+  `/home/nick/.local/share/kilo/toohuman-cyberspace-push-20261209` (includes
+  `TH1_SaveGame0` md5 `5fbbfae5…`, achievements incl. "NORN Novice", and
+  `player-state-at-close.json` with pawn `(18750,20776,3769)`, map
+  `w01_04_Fissure_pers`, flags incl. `GAME_F_PUSH_POWER_ACTIVE` +
+  `GAME_F_HOH_WELL_1`). **Resume plan:** relaunch from this profile, expect the
+  usual level-entry reload (Fissure entrance) per the save limitation, replay the
+  Fissure → well → cyberspace, then test the exit hypotheses (walk through the
+  beast-gate centre with the plate lit; hunt an exit light/prompt; re-approach the
+  well). The background playtest process was stopped for shutdown.
