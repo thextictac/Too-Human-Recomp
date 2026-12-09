@@ -2786,3 +2786,16 @@ and a fresh cold boot per trial.
   `port/src/playtest_state.cpp`; the 3 adjustor/virtual-dispatch thunks remain in
   `port/toohuman_manifest.toml`; the playtest harness (`tools/playtest*.py`) and
   `PORT.md` §207 land in this same commit.
+- **Save-lineage correction (important).** Both candidate "progress" saves boot to
+  the **Fissure entrance**, not the glade:
+  - the durable `toohuman-fissure-spider-saved-20261209` slot
+    (`TH1_SaveGame0`, md5 `8ba975e6…`, 14:13) and
+  - the later p13-profile autosave (md5 `35c898b0…`, 15:04; backed up to
+    `~/.local/share/kilo/toohuman-fissure-glade-autosave-20261209`)
+  both spawn the pawn at `(-23670,-85514,-159)` with only the early flags
+  (`CONAN_MOMENT`, `MENU_INV_WEAPONS`, `PRE_CONAN_BRIDGE`, `TRAM`,
+  `W01_RM03_Valkyrie`) — i.e. **pre-RM04** — and the arena re-spawns its goblins
+  and 774-hp copper mechs. Conclusion: the save game only restores the level-entry
+  checkpoint, **not** mid-arena/glade progress, so the glade cannot be checkpointed
+  and must be **replayed from the Fissure entrance** on every load. The RM04 flags
+  are re-derived on entering the arena (consistent with Session 64's p8 note).
