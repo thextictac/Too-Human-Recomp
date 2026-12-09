@@ -2799,3 +2799,50 @@ and a fresh cold boot per trial.
   checkpoint, **not** mid-arena/glade progress, so the glade cannot be checkpointed
   and must be **replayed from the Fissure entrance** on every load. The RM04 flags
   are re-derived on entering the arena (consistent with Session 64's p8 note).
+
+## Session 69 — 2026-12-09 (cyberspace push ability + plate; exit mechanic unclear)
+
+- **Fresh replay in p15** (from `toohuman-fissure-glade-autosave-20261209`,
+  `35c898b0…`): cleared the Fissure arena again (goblins + 774/852 copper mechs via
+  `rt:255`), climbed the wide staircase, killed the 1161-HP Troll with sustained
+  `rt:255` → `GOBLINS_CLEARED` + `W01_RM4_SPIDER` → spider-moment teleported to the
+  glade `(25056,8339,-115)`. Approached the stationary Freya `0x821d1588` at
+  `(21422,13851)` → flashback ended → returned to the real Fissure hall at
+  `(-18432,-85701,1677)`. Walked to the glowing blue **stone well on the central
+  altar** and pressed **A** → teleported into deeper cyberspace at
+  `(19015,21317,3769)`; **`GAME_F_HOH_WELL_1`** now set.
+- **Push ability acquired (confirmed).** Walked the Tir Na Nog forest up to the tall
+  **golden Tree-of-Life rune obelisk** (leaning, at the west edge of the clearing),
+  pressed **A** → **`GAME_F_PUSH_POWER_ACTIVE`** set and the **"NORN Novice (5G)"**
+  achievement** popped, followed by an acquisition cinematic (Balder cyber-lined).
+  So `A` at the Tree shrine = grant Push; the beast-head wooden gate to the north is
+  a separate object.
+- **Push control = RT on a glowing stone circle (walkthrough-confirmed).** Sources:
+  PortForward Hall-of-Heroes ("press RT to activate the push ability to open the big
+  door … opens the big door in the real world behind the Skullhammer") and PCWorld
+  ("step on a glowing stone circle and pull a trigger to open a door"). Empirically:
+  standing on the large **concentric stone circle** in front of the beast gate and
+  holding **`rt:255`** makes Balder do a **push stance (arm thrust out)**; the
+  concentric **rings light up blue and the sky brightens/clears**, i.e. the plate
+  activated. This is the mechanism that opens the real-world **canal face-gate**
+  (`~(-17081,-82031,1580)`), not something that opens the cyberspace gate itself.
+- **Cyberspace exit still unresolved.** What was tried and did NOT exit:
+  - the mossy **glowing stone well** beside the spawn (`~18800,21250`, blue water +
+    fountain particles): **A just makes Balder jump** (z oscillates 3769↔4050), no
+    prompt, no map change — it is not an A-interactable exit;
+  - the **beast-head gate** (north, `~(17200,18300)`, jagged cyan "seal" + two tusked
+    skull carvings): solid to walking; it is the cyberspace **echo** of the real door;
+  - the distant **golden arch** (bright golden portal in the background): fenced by a
+    cliff at `y≈20750` (nav wedges, z briefly climbs then drops) — appears to be a
+    non-walkable background element, not the exit light.
+  - Clearing is bounded: north cliff `y≈20750`, east bush/terrain block; the open
+    corridor is the east–west leg at `y≈21300` between the shrine `(16475,21347)` and
+    the spawn `(19015,21317)`.
+- **Actor note.** In this deeper cyberspace the hp-100 follower `0x821c6358` is glued
+  to the pawn as a guide (tracks to ~20 units); no hostile actors.
+- **Next (open question).** The push milestone is solid, but the exact cyberspace
+  **exit** (portal/well/light) is not yet identified. Options to try: re-approach the
+  beast gate centre and walk through *after* the plate is lit (in case the echo also
+  opens); look for an "exit light"/prompt elsewhere in the clearing; or confirm via an
+  alternate route. Do not "SAVE & QUIT" while experimenting (it can overwrite the
+  checkpoint).
