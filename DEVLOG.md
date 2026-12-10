@@ -3111,3 +3111,38 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
 - **Next:** solve the Grinding Beast weakened phase (target the exposed core with the
   gun while aimed, or the grapple/fierce QTE) to kill it, then continue w01_06 toward
   w01_07; if it will not die, instrument the phase transition in `playtest_state.cpp`.
+
+### Session 73 — Grinding Beast killed; w01_06→w01_07→w01_08 advances
+
+- **Grinding Beast solved (not a bug).** The 362-hp "weakened" floor was not
+  invulnerable: sustained point-blank melee right-stick flicks (`ry` ±) combined with
+  `rt` gunfire drove it 362→152→dead. The earlier pure-gun/core attempts drifted the
+  pawn off the beast; alternating `ry` sweeps with `rt` stayed in range. Loot dropped,
+  leveled to 7.
+- **w01_06 → `w01_07_deathfromabove_pers`** by walking north along the main floor
+  (not the side ledges) from the arena; map changed at `(-15575,-29128,585)` after
+  descending z 1333→1053→585. Autosave fired (6144 B) and a durable snapshot was taken
+  at **`/home/nick/.local/share/kilo/toohuman-w01_07-20261210`**.
+- **w01_07 "death from above" layout.** Courtyard mob (goblins `0x820f5640`) cleared,
+  then north through the big door, dropping into a z≈-39..217..615 canyon with a
+  **spawner pile of ~20 identical goblins stuck at one coordinate** (dies slowly to
+  sustained `rt`; not fatal, likely an emulation spawn-gate quirk worth noting). RE
+  (subagent) established the exit: a walk-through trigger band at **y≈-15730, x
+  −16000..−14360, z≈600–700**, reached by a **lift** whose frame centers near
+  `(-15216,-17030)`; boarding at the ledge lip `(-15004,-17086,~594)`. Standing on the
+  lift/lip carried the player across.
+- **w01_07 → `w01_08_canal02_liftarea_pers`** triggered at `(-15011,-16580,594)` on
+  the lift. Autosave 6144 B (14:36); durable snapshot
+  **`/home/nick/.local/share/kilo/toohuman-w01_08-20261210`**.
+- **w01_08 canal02 liftover so far.** Large hall mob (copper `0x820f8150`, new blue
+  mech `0x82197658`, goblins) cleared at z≈585. Continuing north the floor drops
+  (−5400) onto a lower ornate platform at z≈−4803 beneath the **big red chute**; a
+  second mech group there was cleared. Layout is a bounded ornate platform (x
+  −15700..−14550, y 343..3300) with big circular floor engravings — the Cyberspace
+  well is the next objective (opposite the red chute), then the boulder-push to unlock
+  the big face-imprinted door, the cubular-switch train platform, and boss **GRNDL-1**.
+- **Combat/nav notes:** blue mech `0x82197658` (hp ~170-190) resists gun at point-blank
+  in a finisher state — melee `ry` flicks finish it. Godmode held hp≈986 throughout;
+  frame time steady, no regression observed.
+- **Next:** find and dive into the Cyberspace well on the w01_08 lower platform, finish
+  the boulder push to unlock the face door, then ride the train platform to GRNDL-1.
