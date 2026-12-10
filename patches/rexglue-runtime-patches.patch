@@ -962,8 +962,8 @@ index a7443756..017be96e 100644
 +    ++swap_count;
 +    auto now = std::chrono::steady_clock::now();
 +    if (now - last_report >= std::chrono::seconds(2)) {
-+      REXGPU_INFO("[port-diag] VdSwap rate: {} swaps in last 2s (total {})",
-+                  swap_count, swap_count);
++      REXGPU_INFO("[port-diag] VdSwap rate: {} swaps in last 2s",
++                  swap_count);
 +      swap_count = 0;
 +      last_report = now;
 +    }

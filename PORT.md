@@ -67,9 +67,17 @@ That option decodes the track with FFmpeg or GStreamer, caches it under
 | E | Deploy Spider (Y) |
 | Z | Ruiner (RB) |
 | T | Left stick click |
-| Esc or Enter | Pause or advance from the title screen (Start) |
-| Tab | Equipment screens (Back) |
+| Esc or Enter | Pause or advance from the title screen (Start). Esc is bound on new/stock profiles; Enter always pauses |
+| Tab | Back / close a menu (Back). Equipment is opened from the pause ring, not Tab |
 | Arrow keys | Menu navigation and camera styles (D-pad) |
+
+The pause ring (Start) rotates with D-pad Down through
+`CONTROLS → QUIT GAME → SAVE GAME → SKILLS → STATS → ADV.COMBAT → EQUIPMENT`
+and opens the highlighted screen with A. The EQUIPMENT screen uses **A** Equip,
+**X** Insert, **Y** Salvage, **B** Back, LB/RB for pages, and LT/RT to switch
+weapon category. The telemetry hooks do not report level, XP, skill points,
+equipment, or inventory, so verify those screens by screenshot; the outstanding
+verification work is tracked in [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md).
 
 Line up the camera and press **F** to melee. Release **F** to resume movement
 and mouse look. **I/J/K/L** give you independent attack directions for moves

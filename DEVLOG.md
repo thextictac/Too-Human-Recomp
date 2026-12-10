@@ -3185,3 +3185,45 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
 - **RE tooling:** `/tmp/kilo/re_w0108/` (decompressed w01_08/09/10/11/12 + `rec212.py`,
   `dump.py`, `posscan.py`); `/tmp/kilo/s00_parse.py`. Trigger rows: 212-byte, pos at
   rec+0x54 BE-f32, ext at +0x90; portal sig ext(0,0,50,89).
+
+## Session 75 — 2026-12-10 (offline audit: RPG systems + anomalies; docs + diagnostic fix)
+
+Offline only — the game was **not** launched. Goal reframed by the user: verify
+*playability and correctness*, not just progression.
+
+- **Corrected a false assumption.** EQUIPMENT → WEAPONS *does* render in this
+  build: `/tmp/kilo/run3_north1.png` (tutorial + legend `A Equip / X Insert /
+  Y Salvage / B Back / LB Next / RB Auto-Salvage`) and `/tmp/kilo/run3_equip1.png`.
+  But the early Level-1 capture shows an **empty item list**, so "list populates
+  with real inventory" is unverified → test with the `w01_09` save (24 items).
+  No equip action, stat/damage delta, skill-point spend, or save→reload
+  persistence of equipment has ever been verified.
+- **Input mapping corrections.** Tab is **Back/close**, not "open equipment"
+  (open EQUIPMENT from the pause ring: Start → 6×Down → A). LB is double-bound
+  (recenter vs pause vs equipment Next Page). Esc binding is profile-dependent;
+  Enter always pauses. Fixed `PORT.md` and `README.md`.
+- **Likely unimplemented guest functions** on the RPG UI path (watch for
+  `port-discovery`): `0x824F6B98`/`0x824F6BA8` (med-high, `0x824F6Bxx` thunk
+  family, likely vtable +0x4C0/+0x4C4), `0x8256F1B0` (low-med), and null vtable
+  slots. Registered neighbours at `0x824F6B88`/`0x824F6B48` are already generated.
+- **Save format.** Big-endian `TH1` container, magic `0x12345678`, version
+  `0x42`, 20-byte guest-validated hash at `0x10–0x23`. SaveGame file offsets:
+  level `+0x84`, XP `+0x40c`, skill points `+0x5cc`, skill table `0x410..~0x4b8`,
+  item records `~0x900..0x1100`. Manual saves only; chapter transitions do not
+  autosave, so on-disk progression can lag.
+- **Anomalies.** Goblin pile: 11 actors at one transform for 690 samples, no
+  fault and no `port-discovery` in `w01_07` → spawner/AI tick, not a missed
+  function (med confidence). Blue mech "gun immunity" is likely a
+  finisher/downed can-take-damage gate (`+0x884`); no matching `BulletProof`
+  entry in `Config/TH1Combat.ini` (med it is intended, low it is a port bug).
+- **Diagnostic bug fixed.** `patches/rexglue-runtime-patches.patch` (and the live
+  SDK `command_processor.cpp`) logged `swap_count` for both format args, so the
+  "(total …)" value was wrong; now logs only the per-2s window count.
+  `swaps_per_2s` is guest VdSwap/2 s, not host FPS (healthy median ~68).
+- **New tracker:** `docs/KNOWN-ISSUES.md` — prioritized RPG verification items,
+  anomalies, function-hole watch list, save-format reference, and ready-to-run
+  harness JSONL recipes (pause-ring paths, equip + damage-delta check).
+- **Next:** run the KNOWN-ISSUES verification pass in-game, RPG-1/RPG-2 first
+  (does the item list fill and does Equip change damage?), then AN-2/AN-1 with
+  damage/AI telemetry, then finish the Chapter 1 finale (Cyberspace boulder →
+  face door → tram → GRNDL-1).

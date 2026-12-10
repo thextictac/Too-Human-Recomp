@@ -8,6 +8,15 @@ An unofficial static recompilation project for **Too Human** (2008), originally 
 
 The goal is to bring Too Human to modern PCs as a native application, starting with Linux x86-64. The project uses [ReXGlue](https://github.com/rexglue/rexglue-sdk) to translate the original PowerPC executable into native host code, with a compatibility runtime and Vulkan graphics backend.
 
+## Project goals
+
+This is a **static recompilation** of the original game, not an emulator and not a gameplay rewrite: the original PowerPC game logic runs as guest code, and the project's job is to make that code execute correctly, fast, and stably on modern hardware.
+
+- **Primary goal: playability and correctness.** Reaching the end of the game is a means to surface bugs, not the objective by itself. Progress is measured by how much of the game runs **without crashing, stalling, or misbehaving**, and how many issues are found and fixed — *not* by how quickly the campaign can be rushed.
+- **Bug fixing across the whole experience.** Rendering, physics, audio, input, menu/RPG systems (equipment, skills, stats, inventory), save/load, and the guest functions that still surface as unimplemented (`port-discovery`).
+- **Optimization.** Frame pacing, shader/pipeline stalls, memory and thread behaviour, and steady presentation rate — verified with the runtime's `swaps_per_2s` diagnostics and `summary.json`, not guessed.
+- **Tooling is in scope.** Building out the playtest harness, telemetry, navigation/autopilot, screenshot and save-diff tooling, and diagnostics is encouraged: repeatable verification is how bugs and regressions get caught. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the tracked backlog of systems to verify and fixes to make.
+
 ## Current status
 
 **In development. Chapter 1 is playable through to its ending cinematics,
@@ -38,7 +47,8 @@ Known gaps: the chapter transition itself does not autosave (a manual save
 after the first Chapter 2 gameplay is needed to resume there), a handful of
 guest functions still surface as unimplemented during unusual paths, and
 non-Linux platforms are untested. See [PORT.md](PORT.md) for the full known
-issues list.
+issues list and [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the tracked
+verification backlog — the campaign distance reached is not the success metric.
 
 ## Building from source
 
@@ -90,7 +100,7 @@ keyboard control to it; closing it returns control to the game.
 Move with **WASD**, jump with **Space**, and dodge with **Shift**. Move the
 mouse to look around and press **F** to melee in that direction. **Left/right
 mouse** fire primary/secondary. **Middle mouse** recenters, **R** reloads,
-**Esc** pauses, and **Tab** opens equipment.
+**Esc** pauses (Enter also pauses), and open **Equipment** from the pause ring; **Tab** is Back/close.
 See the full binding list in [PORT.md](PORT.md#keyboard-and-mouse).
 
 Input can be recorded and replayed for regression testing with
@@ -103,6 +113,7 @@ recordings are kept in [checkpoints/](checkpoints/) and
 ## Project documentation
 
 - [PORT.md](PORT.md) — port architecture, build notes, configuration and runtime instructions.
+- [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) — tracked playability/bug-fix backlog: RPG-system verification, anomalies, guest-function watch list and test recipes.
 - [DEVLOG.md](DEVLOG.md) — chronological development history, findings and unresolved bugs.
 - [FEASIBILITY.md](FEASIBILITY.md) — initial technical feasibility analysis.
 - [Recompilation manifest](port/toohuman_manifest.toml) — ReXGlue configuration and manually identified guest functions.
