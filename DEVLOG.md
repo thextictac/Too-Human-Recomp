@@ -2953,5 +2953,32 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   the run continues to `w01_05`.
 - **Live process left running for resume:** `bgp_25e6d1d04001akEZDzyYHrXNsA`
   (pid 918260), `/tmp/kilo/p16`, currently `(18072,18277,3758)` in cyberspace with
-  Push + `HOH_WELL_1` + `GOBLINS_CLEARED` + `SPIDER`. Do **not** stop it — in‑run
+  Push +   `HOH_WELL_1` + `GOBLINS_CLEARED` + `SPIDER`. Do **not** stop it — in‑run
   progress is not in the save; if it dies, replay from the snapshot (entrance).
+
+### Cyberspace exit SOLVED — clear the canal, new checkpoint (same session)
+
+- **The exit is not the light/tomb; it is "back the way you came" — the well/portal
+  lane.** After the push, the pawn was boxed in near the circle/arch. The lesson: the
+  low stone ring and ledges only yield to **jump** bursts (`buttons:["a"]`); plain
+  walking stalls. Walking/jumping **east along the `y≈21300` lane** from the golden
+  Tree obelisk (`x≈16475`) toward the entrance/well (`x≈19015`) is the route. At
+  `~(18545,21345)` the next step **transitioned out of cyberspace** into the real
+  Fissure hall (`(-18824,-84829,1159)` → z 1681 upper hall).
+- From the real Fissure upper hall we continued and **entered `w01_05`**:
+  telemetry `checkpoint_map` became **`w01_05_canal01_fountainroom_pers`** (frozen
+  canal/fountain room; "Skill Points!" toast; a distant enemy). So the push‑opened
+  door behind Skullhammer correctly leads on to the canal.
+- **Save limitation broken:** entering `w01_05` made the game **autosave a new
+  checkpoint** — `TH1_SaveGame0/savegame.txt` was rewritten (md5 `5fbbfae5…` →
+  `3c5181a2…`, mtime 04:14:30) and contains the string
+  `w01_05_canal01_fountainroom_pers`. This is the first non‑entrance checkpoint of the
+  run. Snapshotted as **`/home/nick/.local/share/kilo/toohuman-canal-entry-20261210`**
+  (md5 `3c5181a2…`, plus `player-state-at-capture.json`), so the canal is now a safe
+  resume point (no more compulsory full Fissure replay).
+- **Nav takeaway:** `jumpnav` (probe‑solve per cycle + `a` jump bursts, ~22–40 polls)
+  escapes the low stone ring and covers ground where plain `drive.py nav` wedges;
+  camera orbit still requires per‑cycle re‑probe. `savegame.txt` under
+  `.../4D5307DE/00000001/TH1_SaveGame0/` is the ground truth for what a checkpoint is.
+- Live process `bgp_25e6d1d04001akEZDzyYHrXNsA` (pid 918260) left running, now in
+  `w01_05` canal at ~`(-15962,-78547,1681)`.
