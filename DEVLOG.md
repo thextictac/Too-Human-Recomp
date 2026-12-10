@@ -3008,9 +3008,19 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   end** with an **item obelisk** beside it → touching the obelisk triggers the
   **Groin Ripper ambush** (Retro walkthrough line 255) → after clearing, a **cube
   switch at the top of the steps (far‑left)** opens the opposite passage to a
-  timed **challenge room** (Retro line 266). Currently exploring the upper level
-  (`z≈1341–1363`) around the circular stone rim / stair landing to find and touch
-  that obelisk; a red‑glowing pedestal object and a stone chest were seen but the
-  obelisk "activate" prompt has not yet fired from A presses.
+  timed **challenge room** (Retro line 266).
+- **Where the run was left off.** Went up the grand staircase and along the upper
+  hall to the far end (`~(-19540,-57480,1435)`), reaching a **large ornate closed
+  double door** at `y≈-57347` — very likely the "locked door on the other end of the
+  room." The **item obelisk** that must be touched to start the Groin Ripper ambush
+  (which opens that door) was **not yet located/triggered**: walking the door area,
+  A‑taps, and proximity produced no ambush (`Groin Ripper`/new enemy spawns) and no
+  loot popup. A red‑glowing orb‑on‑pedestal object and stone chests were seen in
+  nearby spots but pressing A on them did nothing. Confirmed this room's side exit is
+  a timed challenge room (optional), so the obelisk door is the real progression.
+  Next steps: identify the actual item obelisk (tall pillar, auto‑activates on
+  approach, not the red orb) near this double door, or approach the door from the pit
+  floor side; touching it should spawn Groin Ripper + cronies → clear → door opens →
+  long hall with the **Grinding Beast** (Skullhammer variant).
 - Levels gained this run: 4 → 6 (Skill Points toast). Health lock keeps the pawn at
   ~950 hp through every wave.
