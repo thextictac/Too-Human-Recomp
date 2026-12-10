@@ -3146,3 +3146,42 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   frame time steady, no regression observed.
 - **Next:** find and dive into the Cyberspace well on the w01_08 lower platform, finish
   the boulder push to unlock the face door, then ride the train platform to GRNDL-1.
+
+## Session 74 — 2026-12-10 (w01_06→w01_07→w01_08→w01_09; Cyberspace well reached; saved + closed)
+
+- **Grinding Beast finished** (see Session 73): sustained right-stick melee flicks + `rt`
+  took 362→152→dead; leveled to 7.
+- **Zone march (walked, godmode hp≈986):** `w01_06` main floor → **`w01_07_deathfromabove`**
+  at (-15575,-29128,585) after a z1333→1053→585 descent → exit was a **lift** (frame
+  ~(-15216,-17030)); standing at the lip (-15004,-17086,~594) rode the lift into
+  **`w01_08_canal02_liftarea`** at (-15011,-16580,594) → big hall mob cleared; floor then
+  drops −5400 onto a lower ornate platform (z≈−4803) under the **big red chute** → north
+  past a walk-through band (-15240,3405) and a door into **`w01_09_c3wellroom`** at
+  (-15335,6769,-4801).
+- **w01_09 cleared** (copper `0x820f8150`; blue mech `0x82197658` resists gun point-blank
+  and needs `ry` melee; goblins). The **big face door** at (-15210,16533,-4982) is
+  **locked** until the Cyberspace puzzle is done.
+- **Entered Cyberspace via the well.** Trigger is finicky: **walk onto the pad while
+  tapping A** (Sessions 68–70). Teleported to the `w01_12_C3_D00_areaC` glade pocket at
+  ~(458,2411,4595); the level's teleport pair is glade **(472,2444,4426)** ↔ well room
+  **(-13087,14100,-4544)** (both inside the w01_09 level). New flag **`GAME_F_HOH_WELL_3`**
+  set; checkpoint flags `CHK_HALL_OF_HEROS_1/2`.
+- **areaC layout:** flat grass basin (~x -69..1384, y 1695..3332) with the mossy blue
+  well; it **opens NE** (x>4800,y>4800) toward the boulder / pond / Norn gate. Walked NE
+  to ~(3691,4886). Objective here is the walkthrough's **boulder→wooden-gate push (RT)**
+  that unlocks the real-world face door, then return via the well.
+- **Save + close (handoff).** The pause-ring SAVE *did* work in this map:
+  `TH1_SaveGame0` wrote 6144 B at 17:17 (md5 `097a972e…`, checkpoint_map
+  `w01_09_c3wellroom_pers`). Game stopped cleanly (no toohuman proc). Durable snapshots:
+  `~/.local/share/kilo/toohuman-w01_09-handoff-20261210` (full profile with this save) and
+  `…-w01_09-cyberspace-glade-20261210` (mid-cyberspace) plus the `-w01_07/-w01_08/-w01_09`
+  checkpoints. Resume = **Continue Campaign** (restores the w01_09 level-entry checkpoint).
+- **Next session plan:** re-enter the well (walk-onto-pad + tap A), go NE in areaC to
+  the boulder, push it into the wooden gate with **RT**, return and descend into the well
+  to exit cyberspace, then pass the now-open face door (-15210,16533) into
+  `w01_10_SarcophagusEndRoom` (long tram track): switches ~(-15183,23231) / (-14906,24426),
+  ride the train to ~(-15176,42789), boss door (-15254,42795) → **GRNDL-1** in
+  `w01_11_HOHBossFight` (entry band ~(-15255,46497)).
+- **RE tooling:** `/tmp/kilo/re_w0108/` (decompressed w01_08/09/10/11/12 + `rec212.py`,
+  `dump.py`, `posscan.py`); `/tmp/kilo/s00_parse.py`. Trigger rows: 212-byte, pos at
+  rec+0x54 BE-f32, ext at +0x90; portal sig ext(0,0,50,89).
