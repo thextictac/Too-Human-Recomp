@@ -3024,3 +3024,34 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   long hall with the **Grinding Beast** (Skullhammer variant).
 - Levels gained this run: 4 → 6 (Skill Points toast). Health lock keeps the pawn at
   ~950 hp through every wave.
+
+### Session 71 — teleport dev hook, canal checkpoint resumed past the blocker, exterior + manual save
+
+- **New dev hook: file-driven teleport.** `port/src/playtest_state.cpp` now watches
+  `<state dir>/teleport` (next to `player-state.json`). Writing `x y z` (space or comma
+  separated) once, then touching the file, writes those floats straight into the pawn's
+  world position (`+0x26c`). This lets objective coordinates be reached directly in the
+  canal, where the auto-follow camera keeps flipping camera-relative stick→world mapping
+  and plain `nav` wedges on the multi-level geometry. Rebuilt + committed.
+- **Canal checkpoint resume works — you must press "Continue Campaign".** Launching
+  `session <canal snapshot>` boots to the attract cinematic (a red "Conan moment" vision)
+  → main menu showing **Continue Campaign / Character: Test 1**. Selecting Continue loads
+  the checkpoint into `w01_05` in real gameplay (not a hang). The opening black screen is
+  just the attract/menu sequence.
+- **Checkpoint spawns PAST the old fountain-room blocker.** Continue spawns at
+  `~(-17088,-63382,1681)` in a dark corridor near two goblin leaders (`vt 0x82196c70`,
+  hp162) at `~(-17469,-62723)`. Killed both with auto-target gunfire (`rt:255`). So the
+  05:23 autosave had already advanced beyond the ornate double door that stalled the
+  prior live run — the obelisk/ambush path need not be re‑solved to proceed.
+- **Reached the canal exterior / upper halls.** Teleport probes found valid walkable
+  floors (z≈1341) at `(-11518,-58150)` — a spot with an on‑screen **"A" interactable
+  prompt** (item obelisk / pickup; A does not set a story flag) — and at
+  `(-7628,-53752)` (ornate metal floor grate / machinery). A cycling icy exterior with
+  recurring monstrous **face‑monument gateways** connects the halls; `(-17218,-77447,3018)`
+  is an elevated (z≈3018) marker whose floor drops to z1681 (no platform there).
+  `(-20468,-41320,1980)` is **void** (falls to z≈-1680) — that cube‑switch guess is wrong.
+- **Manual Save Game works and was snapshotted.** Pause ring → rotate Down to **SAVE GAME**
+  → A → A (YES). `TH1_SaveGame0/savegame.txt` re‑wrote (6144 B, mtime 09:31) →
+  snapshot `/home/nick/.local/share/kilo/toohuman-canal-exterior-20261210`. The harness
+  `save` action can miss the ring highlight at this spot; manual Down×2 + A×2 confirmed
+  the write.

@@ -8,6 +8,7 @@
 #include <filesystem>
 #include <fstream>
 #include <mutex>
+#include <sstream>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -325,6 +326,9 @@ class PlaytestState {
     }
 
     const auto pawn = LocalPawn(base);
+    if (pawn) {
+      MaybeTeleport(base, pawn);
+    }
     const int health = pawn ? std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kHealth)) : 0;
     const int max_health = pawn ? std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kMaxHealth)) : 0;
     const bool protected_player = pawn && Protect(base, pawn);
@@ -368,6 +372,48 @@ class PlaytestState {
   }
 
  private:
+  // Dev-only teleport: if <state dir>/teleport exists and its mtime changed,
+  // read "x y z" (comma or space separated) and write it straight into the
+  // pawn's world position. Used to move the player to objective coordinates
+  // in levels whose camera-relative navigation is unreliable.
+  void MaybeTeleport(uint8_t* base, uint32_t pawn) {
+    const auto path = output_.parent_path() / "teleport";
+    std::error_code error;
+    const auto stamp = std::filesystem::last_write_time(path, error);
+    if (error) {
+      return;
+    }
+    if (teleport_loaded_ && stamp == last_teleport_time_) {
+      return;
+    }
+    std::ifstream in(path);
+    if (!in) {
+      return;
+    }
+    std::string line;
+    std::getline(in, line);
+    for (auto& ch : line) {
+      if (ch == ',') {
+        ch = ' ';
+      }
+    }
+    std::istringstream ss(line);
+    float x = 0.0f;
+    float y = 0.0f;
+    float z = 0.0f;
+    if (!(ss >> x >> y >> z)) {
+      return;
+    }
+    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+      return;
+    }
+    REX_STORE_U32(pawn + kPosition, std::bit_cast<uint32_t>(x));
+    REX_STORE_U32(pawn + kPosition + 4, std::bit_cast<uint32_t>(y));
+    REX_STORE_U32(pawn + kPosition + 8, std::bit_cast<uint32_t>(z));
+    last_teleport_time_ = stamp;
+    teleport_loaded_ = true;
+  }
+
   bool Protect(uint8_t* base, uint32_t pawn) const {
     if (!lock_health_ || std::bit_cast<int32_t>(REX_LOAD_U32(pawn + kHealth)) <= 0 ||
         REX_LOAD_U32(pawn + kMaxHealth) == 0) {
@@ -409,6 +455,8 @@ class PlaytestState {
   bool lock_health_ = false;
   bool image_supported_ = false;
   uint32_t dump_counter_ = 0;
+  bool teleport_loaded_ = false;
+  std::filesystem::file_time_type last_teleport_time_{};
 };
 
 PlaytestState& State() {
