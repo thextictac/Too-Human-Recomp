@@ -3090,3 +3090,24 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   bypassed. Next: return to the ornate-door/obelisk area (obelisk trigger near
   ~(-19104,-54976..-57632), z≈864) and actually run the obelisk → ambush → switch →
   challenge‑room sequence, watching each trigger for breakage.
+
+### Session 72 addendum — reached `w01_06` and the Grinding Beast
+
+- **The canal exit is a walk to ~(-14000,-47793), not a door plane.** After the pit
+  climb the autopilot walked the upper route and, at `(-13998.8,-47793.2,1333)`, the
+  map changed to **`w01_06_powerstruggleroom_pers`** — a real zone transition by
+  walking. The earlier failure at (-14939,-49158) was just not far enough along the
+  route; the RE "glowing door" plane was a proxy, the actual trigger is further NE.
+- **New zone autosaved.** `TH1_SaveGame0` re-wrote to `w01_06_powerstruggleroom_pers`
+  (6144 B, mtime 12:40) and `checkpoint_map` updated live. Durable snapshot taken:
+  **`/home/nick/.local/share/kilo/toohuman-canal-w01_06-20261210`** (whole profile).
+- **Grinding Beast engaged.** w01_06 opens into the "long hall" boss: a big
+  `0x8211c230` brute (hp 1818, boss bar "Grinding Beast") plus two `0x820f8150` mechs
+  (hp 1116). Point-blank `rt` gunfire drove the beast **1818→362**, then it entered a
+  weakened/invulnerable phase where gun, `ry` melee flicks, fierce both-stick+A, and
+  jump+xy+A all did **0** damage and can drift the player off it. Frame time during the
+  fight measured ~20 fps-equivalent over a 60-poll burst (includes per-step ack
+  overhead, so not a clean regression signal — watch `summary.json` on a `run`).
+- **Next:** solve the Grinding Beast weakened phase (target the exposed core with the
+  gun while aimed, or the grapple/fierce QTE) to kill it, then continue w01_06 toward
+  w01_07; if it will not die, instrument the phase transition in `playtest_state.cpp`.
