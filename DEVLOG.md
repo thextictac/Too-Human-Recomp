@@ -3055,3 +3055,38 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   snapshot `/home/nick/.local/share/kilo/toohuman-canal-exterior-20261210`. The harness
   `save` action can miss the ring highlight at this spot; manual Down×2 + A×2 confirmed
   the write.
+
+## Session 72 — 2026-12-10 (autopilot tooling; canal walked through the pit arena to the exit door)
+
+- **New autopilot tool: `tools/playtest_autopilot.py`.** A reusable client over the
+  interactive playtest FIFO that plays by world coordinates instead of blind sticks:
+  each navigation cycle it differentially probes the two stick axes to rebuild the
+  camera-relative stick→world basis, inverts it to aim a stick vector at the target,
+  and commits a burst; a stall triggers strafe/jump/backoff recovery. `go_to` and
+  waypoint `follow` walk the level (no teleport), with `jump=True` to clear lip/step
+  drops so it can descend a staircase into a pit and climb back out. Combat helpers:
+  `fire` (hold `rt`, auto-targets nearest), `fight_nearby`/`clear_hostiles`, and
+  `melee` — melee turned out to be right-stick flicks (`ry`/`rx`), not the face
+  buttons; the gun is what actually damages. Inert "downed"/finisher-state mechs
+  (`vt 0x82196c70`) keep residual hp and take no damage, so they are excluded. Also
+  `interact`, `save`, `teleport`, `recenter`, and a CLI (`goto`/`follow`/`fire`/
+  `melee`/`clear`/`interact`/`save`/`tp`/`state`/`shot`).
+- **Played the canal `w01_05` with the tool (walked, not teleported).** From the
+  checkpoint spawn `(-17088,-63382,1681)` the autopilot went through the demon-face
+  doorway, down into the large octagonal pit arena (z 1681→957), fought the goblin
+  mob and copper mechs, climbed the far side back to z≈1341, and traversed the upper
+  route to the exit-door approach `(-15056,-50098,1350)` — ~10k world units of real
+  terrain, including two elevation changes.
+- **Encounter validation:** goblin leaders render as downed/inert mechs
+  (`0x82196c70`, residual hp, no damage); goblin mobs `0x820f5640` (hp 142–186) die to
+  gunfire; copper mechs `0x820f8150` (hp 1020–1116) take gun damage slowly (1116→426).
+  The fire-vent patches in the pit are present.
+- **Blocker for next session (door logic, not navigation):** crossing the RE-derived
+  "big glowing door" threshold (y≈−49580, x≈−15050) did **not** transition the map —
+  it stayed `w01_05_canal01_fountainroom_pers` at `(-14939,-49158,1333)`, and the pawn
+  wedged in a dark corner. This matches the walkthrough order: the far door opens only
+  after the intended sequence (item‑obelisk → **Groin Ripper** ambush → clear → cube
+  switch at the top of the far‑left steps → timed challenge room), which the pit cut
+  bypassed. Next: return to the ornate-door/obelisk area (obelisk trigger near
+  ~(-19104,-54976..-57632), z≈864) and actually run the obelisk → ambush → switch →
+  challenge‑room sequence, watching each trigger for breakage.

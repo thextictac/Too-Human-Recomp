@@ -1,0 +1,417 @@
+#!/usr/bin/env python3
+"""Autopilot client for an interactive Too Human playtest session.
+
+Talks to a live `tools/playtest.py session` through its FIFO/state files, the
+same way drive.py does, but adds robust closed-loop movement and combat so a
+route can be played by world coordinates instead of blind stick guesses.
+
+Movement model
+--------------
+Input is camera-relative, and the follow camera drifts. Each navigation cycle
+we re-measure the world-space response of the two stick axes (+lx and +ly) by
+differential probing, build the 2x2 basis that maps stick->world, invert it to
+aim a stick vector at the target, and commit a burst. Progress is checked every
+cycle; a stall triggers recovery (strafe, then a jump-forward, then backpedal).
+
+The autopilot only *walks* the level. Teleport is provided for emergency
+un-sticking, not for skipping content, so encounters/cutscenes/transitions
+still fire the way they would in normal play.
+
+Usage examples
+--------------
+  # one-shot goto (walks, does not teleport)
+  python3 tools/playtest_autopilot.py --base /tmp/kilo/p20 goto -15800 -58000
+
+  # stitch waypoints, tolerating intermediate points
+  python3 tools/playtest_autopilot.py --base /tmp/kilo/p20 follow -17000 -61000 -15800 -56000
+
+  # utilities
+  python3 tools/playtest_autopilot.py --base /tmp/kilo/p20 shot
+  python3 tools/playtest_autopilot.py --base /tmp/kilo/p20 fire --polls 120
+  python3 tools/playtest_autopilot.py --base /tmp/kilo/p20 state
+
+Library:
+  from playtest_autopilot import Session
+  s = Session("/tmp/kilo/p20/run", "/tmp/kilo/p20/stdin", "/tmp/kilo/p20/out.log")
+  s.go_to(-15800, -58000, tol=100)
+  s.fire(polls=90)
+  s.interact()
+  s.save()
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import math
+import os
+import sys
+import time
+from pathlib import Path
+
+STEP_STATUSES = ("step", "action_failed", "invalid")
+
+
+class Session:
+    def __init__(self, run: str | os.PathLike, fifo: str | os.PathLike,
+                 out: str | os.PathLike):
+        self.run = Path(run)
+        self.fifo = Path(fifo)
+        self.out = Path(out)
+        self._fh = None
+
+    # ---- IO plumbing -----------------------------------------------------
+    def _events(self):
+        try:
+            text = self.out.read_text(errors="replace")
+        except FileNotFoundError:
+            return []
+        ev = []
+        for line in text.splitlines():
+            line = line.strip()
+            if line.startswith("{"):
+                try:
+                    ev.append(json.loads(line))
+                except json.JSONDecodeError:
+                    pass
+        return ev
+
+    def _steps(self):
+        return [e for e in self._events() if e.get("status") in STEP_STATUSES]
+
+    def _write(self, step):
+        line = json.dumps(step) + "\n"
+        for attempt in range(3):
+            try:
+                if self._fh is None:
+                    self._fh = open(self.fifo, "w")
+                self._fh.write(line)
+                self._fh.flush()
+                return
+            except (BrokenPipeError, OSError):
+                try:
+                    self._fh.close()
+                except Exception:
+                    pass
+                self._fh = None
+                time.sleep(0.05)
+        raise SystemExit("could not write to playtest FIFO")
+
+    def send(self, step, timeout_extra=0.0, verbose=False):
+        before = len(self._steps())
+        self._write(step)
+        polls = int(step.get("polls") or 0)
+        timeout = (45 + polls / 8.0 + float(step.get("delay_before") or 0)
+                   + float(step.get("wait") or 0) + float(step.get("timeout") or 0)
+                   + timeout_extra)
+        deadline = time.monotonic() + timeout
+        while time.monotonic() < deadline:
+            steps = self._steps()
+            if len(steps) > before:
+                ev = steps[-1]
+                if verbose:
+                    print(json.dumps(self.summary(ev)), flush=True)
+                return ev
+            time.sleep(0.08)
+        raise SystemExit("timed out waiting for playtest step ack")
+
+    @staticmethod
+    def summary(ev):
+        ps = ev.get("player_state") or {}
+        pos = ps.get("position")
+        return {
+            "status": ev.get("status"),
+            "position": [round(v, 1) for v in pos] if pos else None,
+            "health": ps.get("health"), "map": ps.get("checkpoint_map"),
+            "flags": ps.get("game_flags"), "screenshot": ev.get("screenshot"),
+            **{k: ev[k] for k in ("outcome", "error", "saved_files", "flag")
+               if k in ev},
+        }
+
+    # ---- state -----------------------------------------------------------
+    def player(self):
+        try:
+            return json.loads((self.run / "player-state.json").read_text())
+        except Exception:
+            return {}
+
+    def pos(self):
+        p = self.player().get("position")
+        return tuple(p) if p else None
+
+    def st(self):
+        return self.player().get("status")
+
+    def map(self):
+        return self.player().get("checkpoint_map")
+
+    def flags(self):
+        return self.player().get("game_flags") or []
+
+    def actors(self):
+        return self.player().get("actors") or []
+
+    def shot(self):
+        p = None
+        for e in reversed(self._steps()):
+            if e.get("screenshot"):
+                p = e["screenshot"]
+                break
+        return p
+
+    def flag_count(self):
+        try:
+            return int(self.player().get("flag_count"))
+        except Exception:
+            return len(self.flags())
+
+    # ---- low-level input -------------------------------------------------
+    def move(self, lx=0, ly=0, rx=0, ry=0, lt=0, rt=0, buttons=None, polls=20):
+        step = {"polls": int(polls)}
+        for k, v in (("lx", lx), ("ly", ly), ("rx", rx), ("ry", ry),
+                     ("lt", lt), ("rt", rt)):
+            if v:
+                step[k] = int(v)
+        if buttons:
+            step["buttons"] = buttons
+        return self.send(step)
+
+    def tap(self, button, polls=5):
+        return self.move(buttons=[button], polls=polls)
+
+    def interact(self):
+        return self.tap("a")
+
+    def recenter(self):
+        return self.move(lt=255, polls=6)
+
+    def fire(self, polls=90, face_lx=0):
+        return self.move(rt=255, lx=face_lx, polls=polls)
+
+    def melee(self, n=4, light=True):
+        """Melee = right-stick flicks (ry/rx), not the face buttons."""
+        ev = None
+        for i in range(n):
+            ry = 26000 if i % 2 == 0 else -26000
+            ev = self.move(ry=ry, polls=14)
+        return ev
+
+    def save(self):
+        return self.send({"action": "save"}, timeout_extra=10)
+
+    def teleport(self, x, y, z, settle=1.3):
+        f = self.run / "teleport"
+        f.write_text(f"{x} {y} {z}")
+        time.sleep(settle)
+
+    # ---- movement --------------------------------------------------------
+    @staticmethod
+    def _solve(vr, vf, tx, ty):
+        det = vr[0] * vf[1] - vf[0] * vr[1]
+        if abs(det) < 1e-9:
+            return None
+        a = (tx * vf[1] - ty * vf[0]) / det
+        b = (-tx * vr[1] + ty * vr[0]) / det
+        n = math.hypot(a, b)
+        if n < 1e-9:
+            return None
+        return a / n, b / n
+
+    def _axis_basis(self, probe=7, S=24000):
+        """World delta per +S stick for lx and ly (differential), robust to drift."""
+        p0 = self.pos()
+        pxp = self.move(lx=S, polls=probe) and self.pos()
+        pxn = self.move(lx=-S, polls=probe) and self.pos()
+        pyp = self.move(ly=S, polls=probe) and self.pos()
+        pyn = self.move(ly=-S, polls=probe) and self.pos()
+        if not all((p0, pxp, pxn, pyp, pyn)):
+            return None
+        vr = ((pxp[0] - pxn[0]) / (2 * S), (pxp[1] - pxn[1]) / (2 * S))
+        vf = ((pyp[0] - pyn[0]) / (2 * S), (pyp[1] - pyn[1]) / (2 * S))
+        if math.hypot(*vr) < 1e-6 or math.hypot(*vf) < 1e-6:
+            return None
+        return vr, vf
+
+    def go_to(self, tx, ty, tol=90.0, max_cycles=40, buzz=None, verbose=True,
+              jump=False):
+        """Walk (camera-relative, closed loop) to world (tx,ty). Returns True on arrival.
+
+        jump=True adds a jump to each drive burst so the pawn can clear
+        lip/step drops (e.g. descending a staircase into a pit)."""
+        for cycle in range(max_cycles):
+            p = self.pos()
+            if p is None:
+                time.sleep(0.2)
+                continue
+            dx, dy = tx - p[0], ty - p[1]
+            dist = math.hypot(dx, dy)
+            if verbose:
+                print(f"go_to c{cycle} pos=({p[0]:.0f},{p[1]:.0f},{p[2]:.0f}) "
+                      f"dist={dist:.0f}", flush=True)
+            if dist <= tol:
+                return True
+            basis = self._axis_basis()
+            if basis is None:
+                self.recenter()
+                continue
+            aim = self._solve(basis[0], basis[1], dx / dist, dy / dist)
+            if aim is None:
+                self.recenter()
+                continue
+            a, b = aim
+            polls = max(14, min(70, int(dist / 15.0) + 10))
+            btn = ["a"] if (jump and cycle % 2 == 0) else None
+            moved = self.move(lx=int(a * 32000), ly=int(b * 32000), polls=polls,
+                              buttons=btn) and self.pos()
+            if moved and math.hypot(moved[0] - p[0], moved[1] - p[1]) < 3.0:
+                # stalled against geometry: strafe, then jump-forward, then back off
+                self.move(lx=int(-b * 26000), ly=int(a * 26000), polls=12)
+                self.move(buttons=["a"], polls=10)
+                self.move(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=22)
+        return (self.pos() is not None
+                and math.hypot(tx - self.pos()[0], ty - self.pos()[1]) <= tol)
+
+    def follow(self, points, tol=110.0, via_tol=None, **kw):
+        """Walk through a list of (x,y) waypoints. via_tol relaxes intermediate legs."""
+        n = len(points)
+        for i, (x, y) in enumerate(points):
+            leg_tol = tol if i == n - 1 else (via_tol if via_tol is not None else max(tol, 160))
+            print(f"follow leg {i + 1}/{n} -> ({x},{y}) tol={leg_tol}", flush=True)
+            ok = self.go_to(x, y, tol=leg_tol, **kw)
+            if not ok:
+                print(f"  leg {i + 1} not reached", flush=True)
+                return False
+        return True
+
+    # ---- combat ----------------------------------------------------------
+    # Friendly/companion vts that must never be treated as targets.
+    FRIENDLY_VTS = {0x821c6358, 0x821d1588}
+    # Inert "downed"/finisher-state actors that keep residual hp and take no
+    # normal damage (e.g. kneelin copper mechs); ignore so clearing terminates.
+    IGNORE_VTS = {0x82196c70}
+
+    def hostiles(self, radius=4000.0):
+        p = self.pos()
+        if not p:
+            return []
+        out = []
+        for a in self.actors():
+            if a.get("player") or a.get("hp", 0) <= 0:
+                continue
+            if a.get("vt") in self.FRIENDLY_VTS or a.get("vt") in self.IGNORE_VTS:
+                continue
+            if abs(a["x"] - p[0]) <= radius and abs(a["y"] - p[1]) <= radius:
+                out.append(a)
+        return out
+
+    def fight_nearby(self, radius=2000.0, max_rounds=40, verbose=True):
+        """Kill live hostiles within radius with the auto-target gun (rt), which
+        reliably damages; add a right-stick melee flick when point-blank."""
+        for r in range(max_rounds):
+            hs = self.hostiles(radius)
+            if not hs:
+                if verbose:
+                    print(f"fight: clear (r{r})", flush=True)
+                return True
+            p = self.pos()
+            nearest = min(hs, key=lambda a: (a["x"] - p[0]) ** 2 + (a["y"] - p[1]) ** 2)
+            d = math.hypot(nearest["x"] - p[0], nearest["y"] - p[1])
+            if verbose and r % 4 == 0:
+                print(f"fight r{r} n={len(hs)} near hp={nearest['hp']} d={d:.0f}", flush=True)
+            if d < 200:
+                self.move(rt=255, ry=26000, polls=14)      # point-blank flick + gun
+            else:
+                self.fire(polls=16)
+        return not self.hostiles(radius)
+
+    def clear_hostiles(self, radius=3500.0, max_rounds=30, verbose=True):
+        """Engage nearby enemies with the auto-target gun, melee when close."""
+        for r in range(max_rounds):
+            hs = self.hostiles(radius)
+            if not hs:
+                if verbose:
+                    print("clear_hostiles: none left", flush=True)
+                return True
+            p = self.pos()
+            nearest = min(hs, key=lambda a: (a["x"] - p[0]) ** 2 + (a["y"] - p[1]) ** 2)
+            d = math.hypot(nearest["x"] - p[0], nearest["y"] - p[1])
+            if verbose:
+                print(f"clear_hostiles r{r} n={len(hs)} nearest hp={nearest['hp']} d={d:.0f}",
+                      flush=True)
+            if d < 260:
+                self.move(buttons=["x"], rt=255, polls=14)
+            else:
+                self.fire(polls=18)
+        return not self.hostiles(radius)
+
+
+def build_session_from_args(args):
+    base = Path(args.base)
+    return Session(base / "run", base / "stdin", base / "out.log")
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--base", default=os.environ.get("BASE", "/tmp/kilo/p1"),
+                    help="playtest session directory (contains run/, stdin, out.log)")
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    g = sub.add_parser("goto")
+    g.add_argument("x", type=float); g.add_argument("y", type=float)
+    g.add_argument("--tol", type=float, default=90.0)
+    g.add_argument("--cycles", type=int, default=40)
+
+    f = sub.add_parser("follow")
+    f.add_argument("coords", type=float, nargs="+", help="x y x y ...")
+    f.add_argument("--tol", type=float, default=110.0)
+    f.add_argument("--via-tol", type=float, default=None)
+
+    sub.add_parser("state")
+    sub.add_parser("shot")
+    sub.add_parser("save")
+    sub.add_parser("recenter")
+
+    fh = sub.add_parser("fire"); fh.add_argument("--polls", type=int, default=90)
+    mh = sub.add_parser("melee"); mh.add_argument("-n", type=int, default=4)
+    ch = sub.add_parser("clear"); ch.add_argument("--radius", type=float, default=3500)
+    ch.add_argument("--rounds", type=int, default=30)
+    it = sub.add_parser("interact")
+
+    t = sub.add_parser("tp")
+    t.add_argument("x", type=float); t.add_argument("y", type=float); t.add_argument("z", type=float)
+
+    args = ap.parse_args()
+    s = build_session_from_args(args)
+
+    if args.cmd == "goto":
+        ok = s.go_to(args.x, args.y, tol=args.tol, max_cycles=args.cycles)
+        print("reached" if ok else "not reached")
+    elif args.cmd == "follow":
+        coords = args.coords
+        pts = list(zip(coords[0::2], coords[1::2]))
+        ok = s.follow(pts, tol=args.tol, via_tol=args.via_tol)
+        print("reached" if ok else "not reached")
+    elif args.cmd == "state":
+        print(json.dumps(Session.summary({"player_state": s.player()}), indent=1))
+    elif args.cmd == "shot":
+        print(s.shot())
+    elif args.cmd == "save":
+        print(json.dumps(Session.summary(s.save())))
+    elif args.cmd == "recenter":
+        print(json.dumps(Session.summary(s.recenter())))
+    elif args.cmd == "fire":
+        print(json.dumps(Session.summary(s.fire(polls=args.polls))))
+    elif args.cmd == "melee":
+        print(json.dumps(Session.summary(s.melee(n=args.n))))
+    elif args.cmd == "clear":
+        print("cleared" if s.clear_hostiles(radius=args.radius, max_rounds=args.rounds)
+              else "hostiles remain")
+    elif args.cmd == "interact":
+        print(json.dumps(Session.summary(s.interact())))
+    elif args.cmd == "tp":
+        s.teleport(args.x, args.y, args.z)
+        print(json.dumps(Session.summary({"player_state": s.player()})))
+
+
+if __name__ == "__main__":
+    main()
