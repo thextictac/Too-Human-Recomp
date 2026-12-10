@@ -2982,3 +2982,35 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   `.../4D5307DE/00000001/TH1_SaveGame0/` is the ground truth for what a checkpoint is.
 - Live process `bgp_25e6d1d04001akEZDzyYHrXNsA` (pid 918260) left running, now in
   `w01_05` canal at ~`(-15962,-78547,1681)`.
+
+### Canal level `w01_05` — fights, checkpoints, and the larger room (same session)
+
+- **Level layout found by play.** The canal (`w01_05_canal01_fountainroom_pers`) is a
+  long north‑running plaza (world `+y`). Entry `(-15962,-78547,1681)` → goblin mob
+  (`0x820f5640` hp~142) → a `0x820f96d0` spider‑mech (hp 582) → themed halls, then a
+  **grand staircase down** into a huge carved pit/arena (z 1681→957→~1341).
+- **Mob types seen this level:** `0x820f5640` goblins (hp 129–186; some carry a glowing
+  orange crystal), `0x82196c70` goblin leaders (hp 162), `0x820f8150` copper mechs
+  (hp 852–1116), `0x820f96d0` spider‑mech (hp 582). Gun (`rt:255`) still clears them;
+  melee (`x`/`y` + sticks) mops the adjacent ones. Stacks of identical position/hp
+  actors are spawn clusters; killing the typed group advances the wave set.
+- **Autosave checkpoints now work through the level.** The game rewrote
+  `TH1_SaveGame0/savegame.txt` as we progressed:
+  - `3c5181a2…` = canal entry (`w01_05_canal01_fountainroom_pers`) → snapshot
+    `/home/nick/.local/share/kilo/toohuman-canal-entry-20261210`.
+  - `11ac77f7…` = deeper checkpoint, save now also contains `w01_05a_fountainroom_`
+    (mtime 05:23) → snapshot
+    `/home/nick/.local/share/kilo/toohuman-canal-05a-20261210`.
+  So the canal is resumable past the entrance; mid‑room position still lives only in
+  the live process.
+- **In the large room now (per walkthrough):** after the stairs‑down "larger room" the
+  route is: optional cyberspace **well** (skip) → go to the **locked door on the other
+  end** with an **item obelisk** beside it → touching the obelisk triggers the
+  **Groin Ripper ambush** (Retro walkthrough line 255) → after clearing, a **cube
+  switch at the top of the steps (far‑left)** opens the opposite passage to a
+  timed **challenge room** (Retro line 266). Currently exploring the upper level
+  (`z≈1341–1363`) around the circular stone rim / stair landing to find and touch
+  that obelisk; a red‑glowing pedestal object and a stone chest were seen but the
+  obelisk "activate" prompt has not yet fired from A presses.
+- Levels gained this run: 4 → 6 (Skill Points toast). Health lock keeps the pawn at
+  ~950 hp through every wave.
