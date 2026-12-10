@@ -2908,3 +2908,50 @@ offline): `docs/reference/too-human-walkthrough-retro-game.md` (Retro Game
 Walkthroughs / Black8704 — complete A→Z, Hall of Heroes → Endgame) and
 `docs/reference/too-human-walkthrough-portforward.md` (PortForward, concise, all
 five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
+
+## Session 70 — 2026-12-10 (Fissure replay → cyberspace well #1: Troll killed, Push acquired; exit still blocked)
+
+- **p16 launched** from the snapshot `toohuman-cyberspace-push-20261209`. As
+  expected, the save restores the **Fissure entrance** `(-23670,-85514,-159)` with
+  pre-RM04 flags only — mid-run progress cannot be checkpointed.
+- **Harness FIFO input gotcha (cost real time).** Writing steps to the FIFO must be
+  **one raw step object per line**, exactly like `drive.py` `send_one` (e.g.
+  `{"polls":40,"rt":255}`). Wrapping them in `{"steps":[...]}` is rejected
+  (`"expected a polls, wait, observe, action, expect_log, or expect_flag step"`) and
+  silently does nothing — which looked like a "frozen/stunned" pawn for a long time.
+  Axis ranges: `lx/ly/rx/ry` = −32768..32767, `lt/rt` = 0..255.
+- **Climbed the wide east ramp** with `b`-roll + `lx` (dashed z −159 → 1681); reached
+  the upper hall (z≈1677) and set `GAME_F_W01_RM04_TROLL`.
+- **Skullhammer `0x8211c230` (hp 1530) killed.** Gun alone does nothing (armour). Right
+  stick melee (`ry±`, `x`/`y`) chipped 1530 → 903; at the "weakened" phase, jump +
+  **fierce attack** (both sticks same direction, held) + mash **A** climbed/damaged it
+  (player z peaked ≈1956). Once low, the glowing purple **chest core** became
+  gun‑vulnerable: point‑blank **RT** with `ry` up + `rx` sweep dropped 306 → 198 → 0
+  (boss vanished). So the damage path was melee → exposed‑core gunfire.
+- **SPIDER needs the whole wave.** Troll + all goblins dead but the two copper
+  **spider‑mechs** `0x820f8150` were still alive in the lower pit; killing them
+  (gun works on them at ~900–1400 range) set `GAME_F_W01_RM04_GOBLINS_CLEARED` +
+  `GAME_F_W01_RM4_SPIDER` → the spider‑moment cutscene fired.
+- **Glade → Freya → back.** Spider moment teleported to the glade `(25056,8339,-115)`;
+  nav NW to stationary Freya `0x821d1588` `(21422,13851)`; she despawns, the vision
+  plays, and the run returns to the real Fissure hall `(-18432,-85701,1677)`.
+- **Entered cyberspace well #1.** The blue‑lit altar pedestal on the central dais is
+  the well; the trigger is finicky — walking onto it while tapping A (a/x/y) near the
+  pedestal fired the teleport to `(19015,21317,3769)` (`GAME_F_HOH_WELL_1`).
+- **Push acquired.** Nav to the golden Tree‑of‑Life obelisk (west edge). `A` only
+  registered once Balder stood fully west at `x≈16481` (≈`16475,21347`) and settled —
+  then `GAME_F_PUSH_POWER_ACTIVE` set.
+- **Push fired.** Nav to the concentric stone circle in front of the beast‑head gate
+  (`~17250,18610`, z 3758); hold **RT** → push stance, rings light blue = the
+  **real‑world** canal door behind Skullhammer opens.
+- **BLOCKER (same as Session 69): cyberspace exit unresolved.** The golden arch shows
+  a path + a bright vertical **light beam** beyond it, but the arch/fence is solid
+  (wedges at `x≈17640` / fence line `y≈18250`); the pawn cannot pass through to the
+  light, and nav/odometry wedges against the enclosure while the orbiting camera makes
+  fine positioning to the light unreliable. The "walk into the light" exit is still
+  unlocated/unreachable. The real canal door is now open, so once the exit is solved
+  the run continues to `w01_05`.
+- **Live process left running for resume:** `bgp_25e6d1d04001akEZDzyYHrXNsA`
+  (pid 918260), `/tmp/kilo/p16`, currently `(18072,18277,3758)` in cyberspace with
+  Push + `HOH_WELL_1` + `GOBLINS_CLEARED` + `SPIDER`. Do **not** stop it — in‑run
+  progress is not in the save; if it dies, replay from the snapshot (entrance).
