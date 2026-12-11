@@ -253,3 +253,19 @@ end = 0x823EE314
 end = 0x826158E8
 [entrypoint.functions."0x823E2800"]
 end = 0x823E2808
+
+# Dispatch targets observed in the canal and Grinding Beast run (DEVLOG Session 74).
+[entrypoint.functions."0x829C8060"]
+end = 0x829C8070
+[entrypoint.functions."0x825F24F8"]
+end = 0x825F2510
+[entrypoint.functions."0x823E38F0"]
+end = 0x823E38FC
+[entrypoint.functions."0x828A94E0"]
+end = 0x828A9500
+
+# 0x8249CBA0 is the pause-ring EQUIPMENT "Equip" dispatch thunk (vtable slot
+# +0x49C): lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr, 16 bytes, end
+# 0x8249CBB0. Registering it alone is NOT safe: slot +0x49C is null at runtime,
+# so the call becomes 0x00000000 and the process dies in BaseHeap::Alloc.
+# Keep it unregistered until the slot is populated/HLE'd. See KNOWN-ISSUES S77.

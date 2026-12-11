@@ -2,10 +2,12 @@
 """Drive a copied Too Human save interactively or replay a route on Xvfb."""
 
 import argparse
+from collections import Counter
 import json
 import math
 import os
 from pathlib import Path
+import re
 import select
 import shutil
 import signal
@@ -30,6 +32,8 @@ BUTTONS = {
     "lb": 0x0100, "rb": 0x0200, "a": 0x1000, "b": 0x2000, "x": 0x4000, "y": 0x8000,
 }
 AXES = ("lx", "ly", "rx", "ry", "lt", "rt")
+CHECKS = ("expect_log", "expect_flag", "expect_checkpoint_map")
+DISCOVERY_REPORT = re.compile(rb"\[port-discovery\] unregistered function call: (0x[\da-fA-F]{8})")
 
 
 def publish(path, payload):
@@ -88,8 +92,13 @@ def step_kind(step):
         if not isinstance(name, str) or not name.startswith(("GAME_F_", "CHK_")):
             raise ValueError("expect_flag must name a GAME_F_ or CHK_ flag")
         kind = "flag"
+    elif "expect_checkpoint_map" in fields and fields <= {"expect_checkpoint_map", "timeout"}:
+        name = step["expect_checkpoint_map"]
+        if not isinstance(name, str) or not name.strip():
+            raise ValueError("expect_checkpoint_map must name a checkpoint map")
+        kind = "checkpoint_map"
     else:
-        raise ValueError("expected a polls, wait, observe, action, expect_log, or expect_flag step")
+        raise ValueError("expected polls, wait, observe, action, " + ", ".join(CHECKS))
     if "timeout" in step:
         check_seconds(step["timeout"], "timeout")
     if "delay_before" in step:
@@ -116,7 +125,8 @@ def find_checkpoint(name):
 
 
 class Playtest:
-    def __init__(self, output, checkpoint, attempts, *, telemetry=False, lock_health=False):
+    def __init__(self, output, checkpoint, attempts, *, telemetry=False, lock_health=False,
+                 screenshots="all"):
         self.output = output
         self.checkpoint = checkpoint
         self.attempts = attempts
@@ -129,6 +139,7 @@ class Playtest:
         self.capture_count = 0
         self.state_path = output / "player-state.json" if telemetry or lock_health else None
         self.lock_health = lock_health
+        self.screenshots = screenshots
         self.last_player_state = None
         self.navigation = Navigation(self)
 
@@ -287,20 +298,38 @@ class Playtest:
                 raise ValueError("expect_flag requires --telemetry")
             name = step["expect_flag"]
             self.until(lambda: self.flag_active(name), step.get("timeout", 20), f"game flag {name}")
+        if kind == "checkpoint_map":
+            if not self.state_path:
+                raise ValueError("expect_checkpoint_map requires --telemetry")
+            name = step["expect_checkpoint_map"]
+            self.until(lambda: self.checkpoint_map_matches(name),
+                       step.get("timeout", 20), f"checkpoint map {name}")
         return {}
 
     def capture(self, path):
         self.check_running()
         subprocess.run(["scrot", "-z", "-o", str(path)], env=self.env, check=True, timeout=8)
 
-    def observe(self):
+    def observe(self, *, milestone=True):
+        observation = {"log": str(self.runtime_log())}
+        capture = milestone or self.screenshots == "all"
+        if capture:
+            observation["screenshot"] = self.capture_frame()
+        if self.state_path:
+            previous = self.last_player_state or {}
+            state = self.player_state()
+            observation["player_state"] = state
+            fields = ("status", "checkpoint_map", "game_flags", "checkpoint_flags")
+            if (not capture and state["sample_age_seconds"] < 1
+                    and any(state.get(field) != previous.get(field) for field in fields)):
+                observation["screenshot"] = self.capture_frame()
+        return observation
+
+    def capture_frame(self):
         self.capture_count += 1
         screenshot = self.output / f"frame-{self.capture_count:04}.png"
         self.capture(screenshot)
-        observation = {"screenshot": str(screenshot), "log": str(self.runtime_log())}
-        if self.state_path:
-            observation["player_state"] = self.player_state()
-        return observation
+        return str(screenshot)
 
     def read_player_state(self):
         with self.state_path.open() as file:
@@ -317,6 +346,11 @@ class Playtest:
         state = self.read_player_state()
         field = "checkpoint_flags" if name.startswith("CHK_") else "game_flags"
         return state["sample_age_seconds"] < 1 and name in (state.get(field) or ())
+
+    def checkpoint_map_matches(self, name):
+        state = self.read_player_state()
+        return (state["sample_age_seconds"] < 1 and state["status"] == "playing"
+                and state.get("checkpoint_map") == name)
 
     def player_state(self):
         state = self.read_player_state()
@@ -341,9 +375,11 @@ class Playtest:
         log = self.runtime_log()
         data = log.read_bytes() if log else b""
         samples = [int(match[1]) for match in SWAP_REPORT.finditer(data)]
+        discovery_calls = Counter(address.decode() for address in DISCOVERY_REPORT.findall(data))
         return {"status": status, "steps_completed": completed, "checks_passed": passed_checks,
                 "launcher_log": str(self.launcher_log), "log": str(log) if log else None,
                 "guest_faults": data.count(FAULT),
+                "unregistered_calls": dict(sorted(discovery_calls.items())),
                 "swaps_per_2s": {"samples": len(samples), "min": min(samples),
                                  "median": statistics.median(samples), "max": max(samples)}
                 if samples else None}
@@ -387,7 +423,11 @@ def run_phase(session, route, recipe_path, steps, goal, status="ready"):
             route["steps"].append(step)
             write_json(recipe_path, route)
             completed = len(route["steps"])
-            event = {"status": "step", "step": completed, "action": step, **detail, **session.observe()}
+            milestone = (goal is not None or kind in ("observe", "check", "flag", "checkpoint_map")
+                         or "label" in step or step.get("action") == "save"
+                         or (detail.get("outcome") not in (None, "marked", "reached")))
+            event = {"status": "step", "step": completed, "action": step, **detail,
+                     **session.observe(milestone=milestone)}
             if goal:
                 event.update(goal.observe(event["screenshot"], completed - initial_count))
             with (session.output / "steps.jsonl").open("a") as log:
@@ -422,7 +462,9 @@ def main():
         mode.add_argument("--output", type=Path, help="new directory for the profile and artifacts")
         mode.add_argument("--attempts", type=int, default=3, help="launcher boot attempts")
         mode.add_argument("--goal", type=Path, help="landmark references and limits for the run")
-        mode.add_argument("--telemetry", action="store_true", help="report native player state with screenshots")
+        mode.add_argument("--screenshots", choices=("all", "milestones"), default="all",
+                          help="capture every step or only milestones (default: all)")
+        mode.add_argument("--telemetry", action="store_true", help="report native player state for each step")
         mode.add_argument("--lock-health", action="store_true", help="protect the local player and report telemetry")
     args = parser.parse_args()
     interactive = args.mode == "session"
@@ -464,9 +506,11 @@ def main():
         parser.error(str(error))
 
     telemetry = args.telemetry or any(
-        "expect_flag" in step or step.get("action") in NAVIGATION_ACTIONS for step in (steps or ())
+        "expect_flag" in step or "expect_checkpoint_map" in step
+        or step.get("action") in NAVIGATION_ACTIONS for step in (steps or ())
     )
-    session = Playtest(output, source, args.attempts, telemetry=telemetry, lock_health=args.lock_health)
+    session = Playtest(output, source, args.attempts, telemetry=telemetry,
+                       lock_health=args.lock_health, screenshots=args.screenshots)
     recipe_path = output / "route.json"
     route = {"version": 1, "checkpoint": source.name if source.parent == CHECKPOINTS else str(source),
              "steps": []}
@@ -499,7 +543,7 @@ def main():
     finally:
         session.close()
         completed = len(recorded["steps"])
-        passed_checks = sum("expect_log" in step or "expect_flag" in step for step in recorded["steps"])
+        passed_checks = sum(any(check in step for check in CHECKS) for step in recorded["steps"])
         summary = session.summary(status, completed, passed_checks)
         if goal:
             summary["goal"] = goal.summary()

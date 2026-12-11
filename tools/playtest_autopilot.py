@@ -60,23 +60,21 @@ class Session:
         self._fh = None
 
     # ---- IO plumbing -----------------------------------------------------
-    def _events(self):
-        try:
-            text = self.out.read_text(errors="replace")
-        except FileNotFoundError:
-            return []
-        ev = []
-        for line in text.splitlines():
-            line = line.strip()
-            if line.startswith("{"):
-                try:
-                    ev.append(json.loads(line))
-                except json.JSONDecodeError:
-                    pass
-        return ev
-
-    def _steps(self):
-        return [e for e in self._events() if e.get("status") in STEP_STATUSES]
+    @staticmethod
+    def _events(log):
+        while True:
+            offset = log.tell()
+            line = log.readline()
+            if not line.endswith(b"\n"):
+                # A writer may still be finishing this line. Retry it on the next poll.
+                log.seek(offset)
+                return
+            try:
+                event = json.loads(line)
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                continue
+            if isinstance(event, dict):
+                yield event
 
     def _write(self, step):
         line = json.dumps(step) + "\n"
@@ -97,7 +95,10 @@ class Session:
         raise SystemExit("could not write to playtest FIFO")
 
     def send(self, step, timeout_extra=0.0, verbose=False):
-        before = len(self._steps())
+        try:
+            offset = self.out.stat().st_size
+        except FileNotFoundError:
+            offset = 0
         self._write(step)
         polls = int(step.get("polls") or 0)
         timeout = (45 + polls / 8.0 + float(step.get("delay_before") or 0)
@@ -105,12 +106,17 @@ class Session:
                    + timeout_extra)
         deadline = time.monotonic() + timeout
         while time.monotonic() < deadline:
-            steps = self._steps()
-            if len(steps) > before:
-                ev = steps[-1]
-                if verbose:
-                    print(json.dumps(self.summary(ev)), flush=True)
-                return ev
+            try:
+                with self.out.open("rb") as log:
+                    log.seek(offset)
+                    for event in self._events(log):
+                        if event.get("status") in STEP_STATUSES:
+                            if verbose:
+                                print(json.dumps(self.summary(event)), flush=True)
+                            return event
+                    offset = log.tell()
+            except FileNotFoundError:
+                pass
             time.sleep(0.08)
         raise SystemExit("timed out waiting for playtest step ack")
 
@@ -151,12 +157,15 @@ class Session:
         return self.player().get("actors") or []
 
     def shot(self):
-        p = None
-        for e in reversed(self._steps()):
-            if e.get("screenshot"):
-                p = e["screenshot"]
-                break
-        return p
+        screenshot = None
+        try:
+            with self.out.open("rb") as log:
+                for event in self._events(log):
+                    if event.get("screenshot"):
+                        screenshot = event["screenshot"]
+        except FileNotFoundError:
+            pass
+        return screenshot
 
     def flag_count(self):
         try:
@@ -174,6 +183,22 @@ class Session:
         if buttons:
             step["buttons"] = buttons
         return self.send(step)
+
+    def _move_position(self, **input_fields):
+        event = self.move(**input_fields)
+        observed = event.get("player_state") or {}
+        sequence = observed.get("sequence")
+        if sequence is None:
+            return None
+        # A controller ack can arrive before the next native position sample.
+        deadline = time.monotonic() + 1
+        while time.monotonic() < deadline:
+            state = self.player()
+            if state.get("sequence", -1) > sequence:
+                position = state.get("position")
+                return tuple(position) if state.get("status") == "playing" and position else None
+            time.sleep(0.05)
+        return None
 
     def tap(self, button, polls=5):
         return self.move(buttons=[button], polls=polls)
@@ -219,10 +244,10 @@ class Session:
     def _axis_basis(self, probe=7, S=24000):
         """World delta per +S stick for lx and ly (differential), robust to drift."""
         p0 = self.pos()
-        pxp = self.move(lx=S, polls=probe) and self.pos()
-        pxn = self.move(lx=-S, polls=probe) and self.pos()
-        pyp = self.move(ly=S, polls=probe) and self.pos()
-        pyn = self.move(ly=-S, polls=probe) and self.pos()
+        pxp = self._move_position(lx=S, polls=probe)
+        pxn = self._move_position(lx=-S, polls=probe)
+        pyp = self._move_position(ly=S, polls=probe)
+        pyn = self._move_position(ly=-S, polls=probe)
         if not all((p0, pxp, pxn, pyp, pyn)):
             return None
         vr = ((pxp[0] - pxn[0]) / (2 * S), (pxp[1] - pxn[1]) / (2 * S))
@@ -260,8 +285,8 @@ class Session:
             a, b = aim
             polls = max(14, min(70, int(dist / 15.0) + 10))
             btn = ["a"] if (jump and cycle % 2 == 0) else None
-            moved = self.move(lx=int(a * 32000), ly=int(b * 32000), polls=polls,
-                              buttons=btn) and self.pos()
+            moved = self._move_position(lx=int(a * 32000), ly=int(b * 32000), polls=polls,
+                                        buttons=btn)
             if moved and math.hypot(moved[0] - p[0], moved[1] - p[1]) < 3.0:
                 # stalled against geometry: strafe, then jump-forward, then back off
                 self.move(lx=int(-b * 26000), ly=int(a * 26000), polls=12)
@@ -338,7 +363,7 @@ class Session:
                 print(f"clear_hostiles r{r} n={len(hs)} nearest hp={nearest['hp']} d={d:.0f}",
                       flush=True)
             if d < 260:
-                self.move(buttons=["x"], rt=255, polls=14)
+                self.move(rt=255, ry=26000 if r % 2 == 0 else -26000, polls=14)
             else:
                 self.fire(polls=18)
         return not self.hostiles(radius)
@@ -367,7 +392,8 @@ def main():
     f.add_argument("--via-tol", type=float, default=None)
 
     sub.add_parser("state")
-    sub.add_parser("shot")
+    shot = sub.add_parser("shot")
+    shot.add_argument("--fresh", action="store_true", help="capture a fresh frame in the live session")
     sub.add_parser("save")
     sub.add_parser("recenter")
 
@@ -394,7 +420,7 @@ def main():
     elif args.cmd == "state":
         print(json.dumps(Session.summary({"player_state": s.player()}), indent=1))
     elif args.cmd == "shot":
-        print(s.shot())
+        print(s.send({"observe": True}).get("screenshot") if args.fresh else s.shot())
     elif args.cmd == "save":
         print(json.dumps(Session.summary(s.save())))
     elif args.cmd == "recenter":

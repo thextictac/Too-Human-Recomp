@@ -3166,17 +3166,19 @@ five acts). The Hall of Heroes cyberspace well #1 steps above come from both.
   ~(458,2411,4595); the level's teleport pair is glade **(472,2444,4426)** ↔ well room
   **(-13087,14100,-4544)** (both inside the w01_09 level). New flag **`GAME_F_HOH_WELL_3`**
   set; checkpoint flags `CHK_HALL_OF_HEROS_1/2`.
-- **areaC layout:** flat grass basin (~x -69..1384, y 1695..3332) with the mossy blue
-  well; it **opens NE** (x>4800,y>4800) toward the boulder / pond / Norn gate. Walked NE
-  to ~(3691,4886). Objective here is the walkthrough's **boulder→wooden-gate push (RT)**
-  that unlocks the real-world face door, then return via the well.
+- **areaC layout:** flat grass basin with the mossy blue well. The p20 trace extends
+  along increasing X to **(3703,2351,4887)** in X/Y/Z order (step 7686). Follow the
+  downhill path from there to find the **boulder→wooden-gate push (RT)** that
+  unlocks the real-world face door, then return via the well. The boulder
+  location and the route beyond the last captured position still need a live check.
 - **Save + close (handoff).** The pause-ring SAVE *did* work in this map:
   `TH1_SaveGame0` wrote 6144 B at 17:17 (md5 `097a972e…`, checkpoint_map
   `w01_09_c3wellroom_pers`). Game stopped cleanly (no toohuman proc). Durable snapshots:
   `~/.local/share/kilo/toohuman-w01_09-handoff-20261210` (full profile with this save) and
-  `…-w01_09-cyberspace-glade-20261210` (mid-cyberspace) plus the `-w01_07/-w01_08/-w01_09`
-  checkpoints. Resume = **Continue Campaign** (restores the w01_09 level-entry checkpoint).
-- **Next session plan:** re-enter the well (walk-onto-pad + tap A), go NE in areaC to
+  `…-w01_09-cyberspace-glade-20261210` (the same campaign save as the earlier
+  `-w01_09` snapshot) plus the `-w01_07/-w01_08` checkpoints. Resume with
+  **Continue Campaign** and verify the w01_09 well-room spawn.
+- **Next session plan:** re-enter the well (walk onto pad and tap A), follow the path in areaC to
   the boulder, push it into the wooden gate with **RT**, return and descend into the well
   to exit cyberspace, then pass the now-open face door (-15210,16533) into
   `w01_10_SarcophagusEndRoom` (long tram track): switches ~(-15183,23231) / (-14906,24426),
@@ -3209,8 +3211,8 @@ Offline only — the game was **not** launched. Goal reframed by the user: verif
 - **Save format.** Big-endian `TH1` container, magic `0x12345678`, version
   `0x42`, 20-byte guest-validated hash at `0x10–0x23`. SaveGame file offsets:
   level `+0x84`, XP `+0x40c`, skill points `+0x5cc`, skill table `0x410..~0x4b8`,
-  item records `~0x900..0x1100`. Manual saves only; chapter transitions do not
-  autosave, so on-disk progression can lag.
+  item records `~0x900..0x1100`. Several room transitions autosave. The
+  earlier Chapter 2 cinematic sequence left the on-disk save at the prior checkpoint.
 - **Anomalies.** Goblin pile: 11 actors at one transform for 690 samples, no
   fault and no `port-discovery` in `w01_07` → spawner/AI tick, not a missed
   function (med confidence). Blue mech "gun immunity" is likely a
@@ -3227,3 +3229,60 @@ Offline only — the game was **not** launched. Goal reframed by the user: verif
   (does the item list fill and does Equip change damage?), then AN-2/AN-1 with
   damage/AI telemetry, then finish the Chapter 1 finale (Cyberspace boulder →
   face door → tram → GRNDL-1).
+
+## Session 76 — 2026-12-11 (offline handoff and dispatch fixes)
+
+- Registered the four p20 dispatch targets from retail PPC. ReXGlue codegen
+  emitted all four registrations and the isolated Linux executable linked.
+  The runnable build is under `port/out/dispatch-verification-20261211`.
+  Live validation needs the canal and Grinding Beast checkpoints.
+- The autopilot reads acknowledgments from the new part of its output log,
+  waits for a new position sample after steering probes, and uses right-stick
+  melee in `clear_hostiles()`. The runner can capture just milestones and
+  now asserts an exact checkpoint map and counts skipped calls by address.
+- The [DeepSeek handoff](docs/DEEPSEEK-HANDOFF.md) records the corrected glade
+  coordinates, resume profile, RPG check, and Ice Forest save/reload target.
+
+## Session 77 (2026-12-11): equip-thunk root cause; Cyberspace re-entered; well gating found
+
+**Equip bug root-caused (RPG-2).** A-Equip in EQUIPMENT logged `unregistered
+function call: 0x8249CBA0` exactly at the keypress and did nothing. Retail bytes
+(`81830000 816c049c 7d6903a6 4e800420`) make it a 16-byte virtual-dispatch thunk
+for **vtable slot +0x49C** (end `0x8249CBB0`). Registering it alone and rebuilding
+(`port/out/equip-fix-20261211`) turned the no-op into a crash: the slot target is
+**null**, so the call becomes `0x00000000` and the process dies in
+`BaseHeap::Alloc` (launcher exit -5). The enable was reverted to a manifest
+comment; the dispatch-verification build remains the safe play build. Next step:
+populate/HLE slot +0x49C. Details in `docs/KNOWN-ISSUES.md`.
+
+**RPG-1 confirmed.** At level 7 the WEAPONS list is populated (Ceremonial
+Falchion Dmg 5, Engineer's Mace Dmg 5 EQUIPPED, Bounty 2795, Bio Engineer).
+
+**Well gating found (gameplay, not a bug).** Re-entering the C3 well appeared
+broken: standing exactly on the pad `(-12746.9,14434.5,-4532.75)` and tapping A
+did nothing. The room's encounter was still live (two copper mechs `0x820f8150`
+and spider-mechs `0x820f96d0` at the far side). After killing them all (gun for
+coppers, melee for spider-mechs; the hp-100 `0x821c6358` wisp at the pad is
+harmless/invulnerable), the well unlocked and A teleported us to the areaC glade
+`(472,2444,4595)` with `GAME_F_HOH_WELL_3`.
+
+**Progress this session.** Level 8 (skill points pending). Pause-ring SAVE wrote
+a fresh `TH1_SaveGame0` (6144 B, md5 `8d8219afba6e5d53ea0e0ff1b90ba1f4`,
+sha256 `75362286…`) at the w01_09 checkpoint. Durable profile snapshot:
+`~/.local/share/kilo/toohuman-w01_09-cyberspace-20261211`. Frame pacing held
+70–91 swaps/2 s with 0 guest faults and 0 `port-discovery` during gameplay.
+
+**Cyberspace exploration.** Followed areaC east: `(3765,2344,4888)` → pond shore
+→ north/downhill `(7502,6599,4814)`. The p20 trace ended at `(3703,2351,4887)`,
+so the boulder/wooden-gate location remains a live check. Near `(7670,6390)` a
+distinct dark boulder sits left of the shore path and a wooden post/gate
+structure sits right, but direct east navigation stalls on cliffs/water edges
+(the autopilot cannot climb the rock shore). Next: reach the wooden structure
+(east side of the basin) and test RT boulder pushes from the uphill side.
+
+**SKILLS screen hard-crashes (new).** Opening pause-ring SKILLS crashed the run:
+`unregistered function call: 0x00000000` → `BaseHeap::Alloc` abort (launcher
+exit 1), the same null-vtable-dispatch signature as the Equip thunk. EQUIPMENT
+at least renders; SKILLS dies during construction. Documented in
+`docs/KNOWN-ISSUES.md` as the top RPG portability gap. The Cyberspace run had
+already been saved (`8d8219af…`) and snapshotted before this.

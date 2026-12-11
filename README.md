@@ -19,8 +19,8 @@ This is a **static recompilation** of the original game, not an emulator and not
 
 ## Current status
 
-**In development. Chapter 1 is playable through to its ending cinematics,
-and the game transitions into Chapter 2.**
+**In development. The current campaign run reached the third Cyberspace well
+in Hall of Heroes. An earlier run reached the Chapter 2 cinematics.**
 
 | Component | Status |
 | --- | --- |
@@ -30,7 +30,7 @@ and the game transitions into Chapter 2.**
 | Intro / attract video | Working |
 | Start screen | Working |
 | Character creation | Creates and reloads a local save |
-| Campaign | Chapter 1 playable to its ending cinematics; Chapter 2 reached |
+| Campaign | Hall of Heroes playable through the third Cyberspace well. GRNDL-1 and reload into Chapter 2 gameplay await verification. |
 | Character rendering | Working, including story cinematic close-ups |
 | Environment rendering | Working through the tested Chapter 1 zones |
 | Performance | 60+ fps at 2x internal resolution on the development machine |
@@ -38,17 +38,11 @@ and the game transitions into Chapter 2.**
 | Windows and other platforms | Untested |
 
 The Linux build plays the intro, opens the main menu, creates persistent
-characters, and carries a campaign from character creation through the
-Chapter 1 environments — the Hall of Heroes, the first ambush, the frozen
-World-Serpent exterior, the serpent vault — to the end-of-chapter cinematic
-chain and into the Chapter 2 opening. Saves resume from manual checkpoints.
-
-Known gaps: the chapter transition itself does not autosave (a manual save
-after the first Chapter 2 gameplay is needed to resume there), a handful of
-guest functions still surface as unimplemented during unusual paths, and
-non-Linux platforms are untested. See [PORT.md](PORT.md) for the full known
-issues list and [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the tracked
-verification backlog — the campaign distance reached is not the success metric.
+characters, and resumes manual saves and several Hall of Heroes autosaves.
+The earlier Chapter 2 cinematic sequence kept the previous checkpoint on
+disk. The next campaign test will verify a save after gaining control in
+Ice Forest. See [PORT.md](PORT.md) for known gaps and
+[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the verification backlog.
 
 ## Building from source
 

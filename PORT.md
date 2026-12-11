@@ -194,14 +194,13 @@ rendering, and character-flow issues.
 
 ## Known issues
 
-- **Saves are manual.** The pause ring's SAVE GAME writes the checkpoint. The
-  chapter transition does not autosave, so after finishing Chapter 1 the
-  on-disk save still points at the last manual checkpoint.
-- **A few guest functions are unimplemented.** They surface as
-  `port-discovery` log lines when an unusual code path reaches them. The
-  campaign run so far has hit none; when one appears, register it in
-  `port/toohuman_manifest.toml` with a byte-exact end address and rerun
-  `tools/install_runtime.sh` after rebuilding.
+- **Checkpoint writes vary by transition.** Several Hall of Heroes rooms
+  autosave. The earlier Chapter 2 cinematics left the prior checkpoint on
+  disk. Use the pause ring's SAVE GAME after gaining control in a new chapter,
+  then confirm the destination by reloading.
+- **Some guest calls surface as `port-discovery` log entries.** The December 10
+  campaign run recorded four; see [Known issues](docs/KNOWN-ISSUES.md#4-guest-dispatch-watch-list)
+  for their locations and validation status.
 - **Synchronous graphics pipeline creation can still hang** at the first
   ambush shader set on some drivers. The launcher avoids it with
   `--async_shader_compilation=true` and
@@ -228,7 +227,7 @@ Pass a checkpoint name or a saved profile directory to start a session.
 ```
 
 Read the screenshot path from the ready response, then send one JSON step per
-line. Each step returns a new screenshot and the active game log.
+line. By default each step returns a new screenshot and the active game log.
 
 ```jsonl
 {"polls": 20, "buttons": ["start"]}
@@ -260,7 +259,15 @@ pad actions ran. Use screenshots or a log assertion to verify the gameplay
 result. Run the same route with a different `TOOHUMAN_BUILD_DIR` or `SDK_LIB`
 to compare builds. Each run's `summary.json` reports completed checks, guest
 faults, and presentation measurements in swaps per two seconds.
-`steps.jsonl` ties each screenshot to its step and any input acknowledgment.
+`unregistered_calls` counts skipped guest calls by address in the active log.
+`steps.jsonl` ties each observation to its step and any input acknowledgment.
+
+Use `--screenshots milestones --telemetry` for longer sessions. The runner
+records every action and telemetry sample. It captures screenshots at startup,
+labeled steps, explicit observations, assertions, saves, reported action or
+navigation failures, and changes in status, checkpoint map, or flags. Visual
+goals still capture every step. Send `{"observe":true}` or use the FIFO
+autopilot client's `shot --fresh` command to inspect the current screen.
 
 ### Built-in playtest actions
 
@@ -413,7 +420,13 @@ checkpoint. This example waits for the game's room-four goblin clear flag.
 
 ```jsonl
 {"expect_flag":"GAME_F_W01_RM04_GOBLINS_CLEARED","timeout":30}
+{"expect_checkpoint_map":"w01_10_SarcophagusEndRoom_pers","timeout":30}
 ```
+
+`expect_checkpoint_map` waits for a fresh, playing sample with the named
+checkpoint map. Confirm same-map events such as entering a Cyberspace well by
+combining flags with position and visuals. An expectation also passes if its
+condition is already true when the step begins.
 
 `player-state.json` is updated about five times per second. `steps.jsonl`
 keeps the snapshot associated with each screenshot and action. Position and

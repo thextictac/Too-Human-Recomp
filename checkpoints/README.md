@@ -28,11 +28,12 @@ second argument to restore somewhere else instead:
 | `05-s2b-save` | `5af2f5f8111a` | Statue hall |
 | `06-frozen-exterior` | `1107f6d9422d` | Frozen World-Serpent exterior |
 | `07-frozen-plaza` | `84f767de456e` | Frozen plaza before the serpent gate |
-| `08-serpent-vault-and-ch1-finale` | `46cd443d6bab` | Deep serpent vault; walking through the gate plays the Chapter 1 finale into Chapter 2 |
+| `08-serpent-vault-and-ch1-finale` | `46cd443d6bab` | Older route with a `w01_03_Garage_Tram_pers` checkpoint. Session 59 recorded cinematics after walking through the gate. |
 
-`08` is the furthest point reached. The chapter transition itself does not
-autosave, so a manual save after the first Chapter 2 gameplay is needed to
-resume inside Chapter 2 rather than back in the vault.
+The December 10 test reached the `w01_09_c3wellroom_pers` checkpoint on the
+same machine. See the [DeepSeek handoff](../docs/DEEPSEEK-HANDOFF.md) for the
+local snapshot and the remaining Chapter 1 route. A cold reload into Chapter 2
+gameplay still needs verification.
 
 These are the user's own play progress, not game assets; the repository still
 contains no original game content.

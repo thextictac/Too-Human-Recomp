@@ -58,15 +58,26 @@ screenshot + save-file diff.
 | AN-3 | Grinding Beast "weakened phase invulnerable" | **Not a bug** — it is damageable; sustained `ry` flicks + `rt` killed it (362→152→dead). | high | `RESOLVED` |
 | AN-4 | Cyberspace well trigger finicky | Walk onto the pad while tapping A; area must be enemy-clear. | high | `RESOLVED` |
 | AN-5 | `w01_07`→`w01_08` lift needs standing at the lip | Stand on the lip so the lift carries the player into the next map. | high | `RESOLVED` |
-| AN-6 | Save in cyberspace | Earlier session: pause-ring save "unavailable" in cyberspace; later `w01_09` well-room save **did** write. Save restores the **level-entry checkpoint**, not the mid-area position. | med | `VERIFY` |
-| AN-7 | Chapter transitions do not autosave | `PORT.md` "Known issues": after finishing a chapter the on-disk save still points at the last manual checkpoint, so level/XP/equipment on disk can lag. | high | `VERIFY` |
+| AN-6 | Save in Cyberspace | The p20 save wrote a new `w01_09_c3wellroom_pers` checkpoint. The final sample placed Baldur at the real-world well. Cold-reload the handoff to confirm the spawn and which flags persisted. | med | `VERIFY` |
+| AN-7 | Chapter 2 checkpoint write | The earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk. Several later Hall of Heroes room transitions did autosave. Check the write after reaching interactive Ice Forest. | high | `VERIFY` |
 
-## 4. Likely unimplemented guest functions (holes) to watch
+## 4. Guest dispatch watch list
 
-These are **candidates**, inferred from the vtable-dispatch family already hit
-on menu/scene paths. They are not in `port/toohuman_manifest.toml` or the
-generated registration table. First time a tester opens SKILLS/STATS or performs
-an item action, watch the active log for new `port-discovery` lines.
+The December 10 p20 run logged four skipped guest calls and advanced to
+`w01_09` without a guest access violation. The screenshot times bracket the
+calls below. An isolated Linux build includes all four registrations and
+linked successfully. Replay from the matching checkpoint to check their
+effect on gameplay and watch `summary.json` under `unregistered_calls`.
+
+| Address | Exclusive end | Where observed |
+|---------|---------------|----------------|
+| `0x829C8060` | `0x829C8070` | `w01_05` canal, steps 780–781 at `(-13875,-54863,1341)` |
+| `0x825F24F8` | `0x825F2510` | `w01_06` approach, steps 1576–1577 around `(-13679,-47131,1333)` |
+| `0x823E38F0` | `0x823E38FC` | Grinding Beast fight, steps 2336–2337 at `(-14863,-37711,1333)` |
+| `0x828A94E0` | `0x828A9500` | Grinding Beast fight, steps 2531–2532 at `(-15002,-39938,1333)` |
+
+The addresses below are unconfirmed candidates. Watch the active log when
+opening SKILLS or STATS and when equipping or changing items.
 
 | ID | Address | Notes | Confidence |
 |----|---------|-------|-----------|
@@ -190,3 +201,52 @@ Then attack a known enemy before/after equipping and diff `actors[].hp` in the
 5. HOLE watch on every new screen; register any `port-discovery` hits.
 6. Continue Chapter 1 finale (Cyberspace boulder → face door → tram → GRNDL-1)
    once the RPG systems are signed off.
+
+## Session 77 (2026-12-11): Equip thunk found; vtable slot +0x49C is null
+
+**RPG-2 root cause (partial).** Pressing **A Equip** in EQUIPMENT fired one
+`[port-discovery] unregistered function call: 0x8249CBA0` at exactly the A-press
+time (00:27:34.82, p22 run), and nothing changed. Raw retail bytes at
+`0x8249CBA0` (codegen under gdb + capstone): `81830000 816c049c 7d6903a6
+4e800420` = `lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr` — a 16-byte
+virtual-dispatch thunk for **vtable slot +0x49C**, next prologue at `0x8249CBB0`.
+
+**Experiment (failed, reverted).** Registered `0x8249CBA0`/`end=0x8249CBB0`,
+regenerated and rebuilt (`port/out/equip-fix-20261211`). Re-testing A Equip then
+logged `unregistered function call: 0x00000000` and the process died
+(`BaseHeap::Alloc page count too big`, launcher exit code -5): the slot target
+is **null in guest memory**, so registration turns the silent no-op into a
+crash. The manifest entry was replaced by a comment note (not enabled) and the
+dispatch-verification build remains the safe play build.
+
+**Next step for RPG-2.** Populate/HLE vtable slot +0x49C (as the vtable-HLE path
+does for the GPU device), or find the static target the retail vtable holds for
+the equipment-list object. Capture the object and its vtable while the
+EQUIPMENT screen is open. Check whether **X Insert** and **Y Salvage** hit the
+same thunk/slot.
+
+**Confirmed this session (RPG-1):** at Level 7 the WEAPONS list is populated —
+Ceremonial Falchion (Dmg 5, State 10000/10000), Engineer's Mace (Dmg 5, State
+4813/10000, EQUIPPED), Bounty 2795, Bio Engineer. Frame pacing during the menu
+was healthy (77–91 swaps/2 s, 0 guest faults).
+
+## Session 77: SKILLS screen crashes on open (null vtable dispatch)
+
+**Symptom (confirmed on dispatch-verification build).** Pause ring → SKILLS → A
+opens the skill screen and the process dies. Log: `[port-discovery] unregistered
+function call: 0x00000000` immediately followed by `BaseHeap::Alloc page count
+too big for requested range`; launcher exit code 1. Run p24 (samples 3113,
+median 80 swaps/2 s, 0 guest faults) ended this way.
+
+**Same signature as the Equip thunk:** a menu object dispatches through a vtable
+slot that is **null in guest memory**, so the indirect call targets address 0.
+EQUIPMENT opens (renders) but its Equip action hits the null +0x49C slot; SKILLS
+crashes during screen construction. This makes the RPG menu systems the highest-
+priority portability gap after campaign progression.
+
+**Next step:** find where the pause-menu objects' vtables are built/populated.
+Extend the existing vtable-HLE path (which already supplies the GPU device's
+slot 0 for `dev=400f8980`) to these menu vtables, or register/populate the
+missing slots. Capture the crashing object's vtable pointer and slot index from a
+debug run. Verify against STATS and ADV.COMBAT too, since they share the pause
+ring and may crash identically.
