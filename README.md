@@ -66,10 +66,12 @@ cd Too-Human-Recomp/port
 
 cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue/install
 cmake --build --preset linux-amd64-release --target toohuman_codegen
-# Apply the event switch adapter documented in patches/generated-code-patches.md.
+# Configure again to include the newly generated translation units.
 cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue/install
 cmake --build --preset linux-amd64-release --target toohuman
 ```
+
+The manifest installs the event switch adapter and enables guest setjmp/longjmp recovery during generation. See [offline checks](PORT.md#offline-checks) for the optional regression tests and read-only save verifier.
 
 Replace the SDK path with your installation location. The Linux preset expects `clang-20` and `clang++-20`; the original development build used LLVM 23 with compiler-name shims. Experimental SDK patches and local adjustments may be necessary to reproduce the current runtime behavior.
 

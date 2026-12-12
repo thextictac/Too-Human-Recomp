@@ -6,16 +6,18 @@ generation changes the partition.
 
 ## Event switch adapter
 
-In `sub_826065E0` in `toohuman_recomp.175.cpp`, locate the vtable load
-`lwz r11,0(r31)` immediately followed by `lwz r11,1460(r11)`. In that block,
-replace the first load with:
+The manifest handles this automatically. Its mid-assembly hook at
+`0x82606628` calls `TooHumanEventVTable` from `port/src/guest_hooks.cpp` and
+resumes at `0x8260662C`. This supplies `0x822C3AAC` in r11 while keeping
+the original slot load at offset 1460. The SDK also maintains the vtable
+field in guest memory for other callers. Leave generated sources untouched.
 
-```cpp
-ctx.r11.u64 = 0x822C3AACull;
-```
+## Protected script calls
 
-Keep the following load through offset 1460. The SDK patch also maintains the
-vtable field in guest memory for other callers of the dispatcher.
+The manifest identifies `0x82EC5460` and `0x82A566A0` as the retail CRT
+setjmp and longjmp routines. After regeneration, `sub_82803CF0` must contain
+`ppc_setjmp` and `sub_82803A18` must use `ppc_longjmp`. The
+[offline checks](../PORT.md#offline-checks) exercise both paths.
 
 ## Audio worker
 

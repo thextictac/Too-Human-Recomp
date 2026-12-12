@@ -40,13 +40,13 @@ screenshot + save-file diff.
 
 | ID | Item | Why it matters | How to verify | Status |
 |----|------|----------------|---------------|--------|
-| RPG-1 | Weapon/item list populates | Early capture `/tmp/kilo/run3_equip1.png` shows **empty** list panels at Level 1/Champion; may be "no items yet" or a list-render bug | Load the `w01_09` save (24 items) → pause ring → EQUIPMENT → WEAPONS; screenshot must list items | `VERIFY` |
-| RPG-2 | **A Equip actually equips** + stats/damage change | Core loop; a silent no-op would make equipment useless | Note `EQUIPPED`/yellow outline + right-side stats; kill the same enemy with old vs new weapon and compare `actors[].hp` deltas from telemetry | `VERIFY` |
-| RPG-3 | SKILLS screen + spending skill points | Levels grant "Skill Points!"; are they spendable? | pause ring → SKILLS (3×Down) → A; spend a point; confirm tree/values change | `VERIFY` |
+| RPG-1 | Weapon/item list populates | Session 77 confirmed a populated WEAPONS list at Level 7 | See the recorded item names below | `RESOLVED` |
+| RPG-2 | Equipment damage | Equip and persistence verified with two damage-5 items. | Compare health deltas on the same enemy using items with different damage ratings. | `VERIFY` |
+| RPG-3 | SKILLS crash on open | Script recovery allowed two opens, point allocation and cold reload on December 12. List navigation errors still appear in diagnostic mode. | See campaign1 below. | `RESOLVED` |
 | RPG-4 | STATS screen renders and tracks level | Growth feedback | pause ring → STATS (4×Down); compare values across levels | `VERIFY` |
 | RPG-5 | ADV.COMBAT screen renders | Combo/ability UI | pause ring → ADV.COMBAT (5×Down) | `VERIFY` |
 | RPG-6 | Loot pickup + X Insert + Y Salvage + auto-salvage | Inventory lifecycle | Kill enemy with drop, pick up with A, open EQUIPMENT, confirm count/IDs change; try X insert and Y salvage | `VERIFY` |
-| RPG-7 | Persistence after save/reload | Equip/skill changes must survive | Equip + spend point → `{"action":"save"}` → restart from `profile/` → Continue → reopen EQUIPMENT/SKILLS; compare `savegame.txt` item records | `VERIFY` |
+| RPG-7 | Persistence after save/reload | The equipped Ceremonial Falchion and one point in Idunn’s Touch survived a cold Continue. | See campaign1 below. | `RESOLVED` |
 | RPG-8 | Armor / rune / charm / ability slots | Left-column equipment categories; class build system | Navigate each left-column category; equip in each | `VERIFY` |
 
 ## 3. Known gameplay anomalies
@@ -58,7 +58,7 @@ screenshot + save-file diff.
 | AN-3 | Grinding Beast "weakened phase invulnerable" | **Not a bug** — it is damageable; sustained `ry` flicks + `rt` killed it (362→152→dead). | high | `RESOLVED` |
 | AN-4 | Cyberspace well trigger finicky | Walk onto the pad while tapping A; area must be enemy-clear. | high | `RESOLVED` |
 | AN-5 | `w01_07`→`w01_08` lift needs standing at the lip | Stand on the lip so the lift carries the player into the next map. | high | `RESOLVED` |
-| AN-6 | Save in Cyberspace | The p20 save wrote a new `w01_09_c3wellroom_pers` checkpoint. The final sample placed Baldur at the real-world well. Cold-reload the handoff to confirm the spawn and which flags persisted. | med | `VERIFY` |
+| AN-6 | Save in Cyberspace | December 12 manual save resumed at the well-room entrance. The live third-well flag was absent after Continue. | Re-enter the well after reload. | med | `CONFIRMED` |
 | AN-7 | Chapter 2 checkpoint write | The earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk. Several later Hall of Heroes room transitions did autosave. Check the write after reaching interactive Ice Forest. | high | `VERIFY` |
 
 ## 4. Guest dispatch watch list
@@ -76,20 +76,40 @@ effect on gameplay and watch `summary.json` under `unregistered_calls`.
 | `0x823E38F0` | `0x823E38FC` | Grinding Beast fight, steps 2336–2337 at `(-14863,-37711,1333)` |
 | `0x828A94E0` | `0x828A9500` | Grinding Beast fight, steps 2531–2532 at `(-15002,-39938,1333)` |
 
+Four more thunks from the saved logs are now registered in the manifest.
+For the live replay, set `TOOHUMAN_BUILD_DIR` and `SDK_LIB` to the absolute path
+of `port/out/observed-thunks-20261211`. This isolated build also includes the
+SKILLS dispatch and allocation logging. Replay the matching segment to check
+behavior and confirm the discovery entry disappears.
+
+| Address | Exclusive end | Retail dispatch and recorded occurrence |
+|---------|---------------|----------------------------------------|
+| `0x823E3758` | `0x823E3760` | Adds `0x7C` to the receiver and tail-calls `0x82627F68`. Five logs, including p16 Fissure steps 646–647. |
+| `0x823E4E78` | `0x823E4E84` | Subtracts the adjustment word at receiver −4 and tail-calls `0x825AD348`. One log, between live09 Garage/Tram steps 972 and 973. |
+| `0x823E6978` | `0x823E6980` | Adds `0x80` to the receiver and tail-calls `0x825D6EF8`, a bare return. Three logs, including p11 Fissure steps 302–303. |
+| `0x824F6B58` | `0x824F6B68` | The retail `FireWeapon` delegate loads vtable slot `+0x8C8`. One log in `launch-9uskckpp/toohuman.log`. |
+
+**Live smoke test.** A registration trace confirmed that all four entries were
+installed during startup. The Fissure session completed 336 steps with zero
+guest access violations and zero missed dispatches. The replay needed the
+position hook to reach the original upper landing. None of the four traced
+callbacks executed, so their campaign behavior still needs a targeted replay.
+Evidence is in `/tmp/toohuman-thunk-replay-65gdnzck/run/`.
+
 The addresses below are unconfirmed candidates. Watch the active log when
 opening SKILLS or STATS and when equipping or changing items.
 
 | ID | Address | Notes | Confidence |
 |----|---------|-------|-----------|
-| HOLE-1 | `0x824F6B98`, `0x824F6BA8` | Unaccounted 0x10-byte slots in the `0x824F6Bxx` thunk family (neighbours load vtable slots +0x4BC/+0x4C8); likely +0x4C0/+0x4C4 | med-high |
-| HOLE-2 | `0x8256F1B0` | Next getter after delegate siblings `0x8256F180/190/1A0` (slots 0x4C/0x50/0x54); only a hole if invoked indirectly | low-med |
-| HOLE-3 | vtable slot `0x00000000` | Runtime treats null slot as a no-op; a new screen can render but be inert | med |
+| HOLE-1 | `0x824F6B98`, `0x824F6BA8` | Retail thunks for vtable slots `+0x450` and `+0x6CC`. Both have references assembled by `lis` + `addi`. Their use in the RPG menus remains unverified. | low |
+| HOLE-2 | `0x8256F1B0` | Returns the `CTH1NotificationMessage_SquadInformed` name. Two references in the retail data tables. | low |
+| HOLE-3 | indirect target `0x00000000` | The target is already null when the dispatcher receives it. Trace the caller and receiver to find where that target came from. | confirmed |
 
-**Fix procedure if a `port-discovery` address appears:** register it in
-`port/toohuman_manifest.toml` with a byte-exact end address (disassemble to the
-next entry / gdb-dump the bytes), rebuild the `toohuman_codegen` target, apply
-`patches/generated-code-patches.md` if needed, then `tools/install_runtime.sh`
-and rebuild. Note the address + boundary in this file.
+For an observed nonzero target, verify the retail function and its exclusive end
+before adding it to `port/toohuman_manifest.toml`. Check the tail call or vtable
+load, rebuild the `toohuman_codegen` target, reconfigure and run the
+[offline checks](../PORT.md#offline-checks). Verify registration and replay
+the smallest segment that originally logged the miss.
 
 ## 5. Input / menu-mapping issues
 
@@ -121,10 +141,13 @@ STATS — use `observe` screenshots plus a post-run `grep port-discovery`.
 Big-endian `TH1` container in `.../4D5307DE/00000001/TH1_SaveGame*/savegame.txt`:
 
 - Magic `0x12345678`, header size `0x30`, version `0x42`; 20-byte integrity hash
-  at `0x10–0x23` (guest-validated via `0x827709A0`→`sub_82A4D1F8`, **not** an
-  md5/sha1 of on-disk ranges — do not hand-edit without resolving it); used-size
-  u32 at `0x24`; save type at `0x28` (3 SaveGame / 1 UserProfile); payload chunk
-  at `0x48`.
+  at `0x10–0x23`, used-size u32 at `0x24`, type at `0x28` (3 SaveGame,
+  1 UserProfile), payload at `0x48`.
+- The writer at `0x828CDFC0` and verifier at `0x828CE0D0` set the hash field to
+  byte `0x2A` followed by 19 zero bytes in the hash input. SHA-1 covers the
+  32-byte `MyDigest` resource from the retail XEX followed by the used bytes
+  of the normalized container. The [read-only checker](../PORT.md#offline-checks)
+  matched all eight campaign and eight profile fixtures.
 - **SaveGame file offsets** (reported by offline analysis; re-verify before
   trusting): level `+0x84`, XP `+0x40c`, skill/attribute points `+0x5cc`, skill
   table `0x410..~0x4b8`, equipment item records `~0x900..0x1100`, checkpoint map
@@ -133,7 +156,7 @@ Big-endian `TH1` container in `.../4D5307DE/00000001/TH1_SaveGame*/savegame.txt`
 - These are **file** offsets, not in-memory pawn offsets. In-memory character
   object is at `pawn+0x17D0`; map `+0x48`, story flags `+0x210`, checkpoint flags
   `+0x248`.
-- Manual saves only (see AN-7).
+- Both manual and automatic writes have been observed. See AN-7 for the pending Chapter 2 check.
 
 ## 8. Verification recipes (harness JSONL)
 
@@ -184,13 +207,10 @@ Then attack a known enemy before/after equipping and diff `actors[].hp` in the
 
 ## 9. Proposed offline tooling improvements (not yet implemented)
 
-- Expose `+0x884` (can-take-damage) and `+0xc64` per actor in `ActorsJson` to
-  test AN-2 directly.
 - Expose level/XP/skill points from the in-memory character object once the
   in-memory offsets are confirmed (the file offsets in §7 are not the same).
 - Add pixel/OCR screen detectors for EQUIPMENT/SKILLS/STATS and a
   `menu_open(screen)` harness action, so these can be regression-tested.
-- Decode/validate the 20-byte save hash to enable safe save-editing for tests.
 
 ## 10. Priority order
 
@@ -202,7 +222,7 @@ Then attack a known enemy before/after equipping and diff `actors[].hp` in the
 6. Continue Chapter 1 finale (Cyberspace boulder → face door → tram → GRNDL-1)
    once the RPG systems are signed off.
 
-## Session 77 (2026-12-11): Equip thunk found; vtable slot +0x49C is null
+## Session 77 (2026-12-11) — Equip thunk found, live receiver unknown
 
 **RPG-2 root cause (partial).** Pressing **A Equip** in EQUIPMENT fired one
 `[port-discovery] unregistered function call: 0x8249CBA0` at exactly the A-press
@@ -214,39 +234,125 @@ virtual-dispatch thunk for **vtable slot +0x49C**, next prologue at `0x8249CBB0`
 **Experiment (failed, reverted).** Registered `0x8249CBA0`/`end=0x8249CBB0`,
 regenerated and rebuilt (`port/out/equip-fix-20261211`). Re-testing A Equip then
 logged `unregistered function call: 0x00000000` and the process died
-(`BaseHeap::Alloc page count too big`, launcher exit code -5): the slot target
-is **null in guest memory**, so registration turns the silent no-op into a
-crash. The manifest entry was replaced by a comment note (not enabled) and the
-dispatch-verification build remains the safe play build.
+(`BaseHeap::Alloc page count too big`, launcher exit code -5). That log
+did not identify the null branch. The later SKILLS capture below places
+a similar null branch in cleanup. The original Equip slot remains unverified.
 
-**Next step for RPG-2.** Populate/HLE vtable slot +0x49C (as the vtable-HLE path
-does for the GPU device), or find the static target the retail vtable holds for
-the equipment-list object. Capture the object and its vtable while the
-EQUIPMENT screen is open. Check whether **X Insert** and **Y Salvage** hit the
-same thunk/slot.
+**Equip callback setup.** Retail code at `0x82491834–0x82491848` builds
+`0x8249CBA0` and queues it via `0x824918A4`. The callback holds the word from
+the selected object's `+0x50` at `+0x08` and the function at `+0x18`.
+`0x8249BF68` passes the supplied object through the inventory interface cast
+at `0x8249CB38`, applies the adjustment from `+0x1C` and calls the thunk.
+The expected return PC is `0x8249BF98`. The stored word alone cannot
+identify the live receiver.
 
 **Confirmed this session (RPG-1):** at Level 7 the WEAPONS list is populated —
 Ceremonial Falchion (Dmg 5, State 10000/10000), Engineer's Mace (Dmg 5, State
 4813/10000, EQUIPPED), Bounty 2795, Bio Engineer. Frame pacing during the menu
 was healthy (77–91 swaps/2 s, 0 guest faults).
 
-## Session 77: SKILLS screen crashes on open (null vtable dispatch)
+## Session 77 — SKILLS screen crashes on open
 
 **Symptom (confirmed on dispatch-verification build).** Pause ring → SKILLS → A
 opens the skill screen and the process dies. Log: `[port-discovery] unregistered
 function call: 0x00000000` immediately followed by `BaseHeap::Alloc page count
-too big for requested range`; launcher exit code 1. Run p24 (samples 3113,
-median 80 swaps/2 s, 0 guest faults) ended this way.
+too big for requested range`. The p24 game process exited on signal 5. The heap
+code logs the rejection and returns failure. The SKILLS call's receiver and
+branch site are still unknown. The matching Equip error sequence makes it a
+comparison case.
 
-**Same signature as the Equip thunk:** a menu object dispatches through a vtable
-slot that is **null in guest memory**, so the indirect call targets address 0.
-EQUIPMENT opens (renders) but its Equip action hits the null +0x49C slot; SKILLS
-crashes during screen construction. This makes the RPG menu systems the highest-
-priority portability gap after campaign progression.
+An offline diagnostic build is staged at `port/out/skills-diagnostics-20261211`.
+When ready for the live test, set both `TOOHUMAN_BUILD_DIR` and `SDK_LIB` to that
+directory's absolute path. Start a playtest session on a copy of
+`~/.local/share/kilo/toohuman-w01_09-cyberspace-20261211`, select Continue Campaign,
+then open pause → SKILLS. Keep the first null-dispatch line and the following
+allocator error from the active game log.
 
-**Next step:** find where the pause-menu objects' vtables are built/populated.
-Extend the existing vtable-HLE path (which already supplies the GPU device's
-slot 0 for `dev=400f8980`) to these menu vtables, or register/populate the
-missing slots. Capture the crashing object's vtable pointer and slot index from a
-debug run. Verify against STATS and ADV.COMBAT too, since they share the pause
-ring and may crash identically.
+- The dispatch line includes guest LR and SP, `r3`–`r5`, `r11`, `r12`, and
+  the readable words at `[r3]` and `[[r3]+0x49C]`. The latter is the Equip
+  candidate slot. A linked branch normally sits at `guest_lr - 4`. A tail
+  thunk inherits the caller's LR.
+- The allocation line includes the rejected size, alignment, requested and
+  available pages, address range, and guest LR/SP. Match the thread IDs and
+  disassemble the guest return sites to trace the two operations.
+- A synthetic SDK test verified both log lines, protected and uncommitted
+  pointer handling, and deduplication.
+
+**Live retest on the observed-thunks build.** Continue Campaign loaded
+`w01_09_c3wellroom_pers` from the copied December 11 checkpoint, and the SKILLS
+selection reproduced the crash in the real-world room. The null branch is
+at `0x824FCF40` (LR `0x824FCF44`). It reads the first virtual slot on a
+36-byte record at `0x41A2FA00` with a zero vptr. The saved caller LR
+`0x83124540` places this in the registered global cleanup callback
+`0x83124520`. On the same thread the allocator then rejects
+`size=0x5C740000` at LR `0x82A6F7C4`. The error sequence occurs during
+cleanup. The condition that starts that path still needs investigation.
+Evidence is in `/tmp/toohuman-fixes-live.R8cT9K/run/` (`frame-0011.png` and
+the runtime log in `logs/launch-gtmt8e_j/`, lines 9776–9777).
+
+
+## Offline menu recovery build (2026-12-11)
+
+The earlier manifest omitted CRT setjmp/longjmp recognition. For example,
+after a script error, `0x82803B20` should jump back to the protected call
+at `0x82803D30`. An ordinary C++ return instead continues at `0x82803B24`
+into panic and exit. The regenerated build unwinds to the protected call
+in synthetic tests including nested handlers. Whether the SKILLS crash
+takes that path remains a live question.
+
+The isolated build is in `port/out/script-recovery-20261211`. For a later
+test on a copied profile, point both `TOOHUMAN_BUILD_DIR` and `SDK_LIB` at
+that absolute directory. The default launcher selection remains unchanged.
+
+- For SKILLS, set `TOOHUMAN_TRACE_SCRIPT_ERRORS=1` to record the VM's top
+  string at error entry (up to 256 bytes). Check `[port-script]` and
+  `[port-exit]` before interpreting any cleanup errors. Verify opening the
+  tree, spending a point and preserving it through save/reload separately.
+- For Equip, start with `TOOHUMAN_EQUIP_PROBE=trace` to record the receiver,
+  table and target without forwarding. Check the `[port-equip]` line.
+  `TOOHUMAN_EQUIP_PROBE=dispatch` enables experimental forwarding only for
+  known retail pairs with a registered target. The default leaves the
+  thunk unregistered. The base handler at `0x825D6EF8` simply returns.
+  Derived tables point at `0x826E0488` or `0x82701640`. Compare the equipped
+  marker, item stats and persistence. A dispatch line alone proves none of these.
+- For AN-1 and AN-2, recapture actor counts. One p25 sample listed eight
+  entries with only six live slots, including two stale duplicates. The new
+  reader follows the live count and reports the actor pointer and raw
+  damage words. Reassess coincident actors by pointer before inferring AI state.
+
+## campaign1 verification, December 12
+
+The overnight dispatch-verification log recorded two unresolved addresses,
+each once. The run used a health lock. Save & Quit returned to the title.
+The campaign and user profile both passed check_save. The local snapshot
+is in `~/.local/share/kilo/toohuman-campaign1-20261212-102810/final`
+(campaign SHA-256 `501e7f1c2340ff89789e623365a1875345696c31293828aca30cd71bfdffeed1`).
+Use Continue Campaign. Ignore the inherited December 9 player-state file.
+
+- `0x824F6BC8` is a four-instruction virtual call through slot +0x6DC.
+  The manifest now generates it. The synthetic test invokes the generated
+  body and checks the receiver, destination, link register and result.
+- `0x8249CBA0` reached table `0x8214B5A8`, method `0x826E0488`.
+  On a disposable manual-save copy with script recovery, A replaced
+  Engineer's Mace with Ceremonial Falchion. SKILLS opened and one point
+  in Idunn's Touch took the unused count from 21 to 20. After Save Game,
+  a new process showed the Falchion equipped and Idunn's Touch at 1/8.
+  See the sibling check/ and reload/ captures. Both items had damage 5.
+  The saved campaign in final/ has no test allocations.
+- Diagnostic logging still reports a nil call after Equip and missing
+  List Navigation parents for skill clones. Protected recovery lets the
+  menus continue. The script errors themselves remain open.
+
+The staged build is `port/out/campaign1-20261212`. Set both
+`TOOHUMAN_BUILD_DIR` and `SDK_LIB` to its absolute path. Guarded Equip
+dispatch is now the default in this build. Set `TOOHUMAN_EQUIP_PROBE=trace`
+to log without forwarding or `off` to disable registration.
+
+The staged build loaded a copy of final/ at Level 8 in
+`w01_09_c3wellroom_pers` near (-15183, 6812, -4804). Both saves lost
+`GAME_F_HOH_WELL_3` on Continue. The replay used the overnight health lock
+and steps 15–280 with idle delays removed. Positions diverged during combat.
+Across 298 steps including another successful Equip with no override, the
+runner reported zero guest faults and zero unregistered calls. No live
+call counter was installed for the +0x6DC slot, so its exact hit is unproven.
+All five offline tests passed.

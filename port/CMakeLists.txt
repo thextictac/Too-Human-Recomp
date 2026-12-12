@@ -13,6 +13,7 @@ include(generated/rexglue.cmake)
 # Sources
 set(TOOHUMAN_SOURCES
     src/main.cpp
+    src/guest_hooks.cpp
     src/playtest_state.cpp
 )
 
@@ -31,4 +32,20 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
             $<TARGET_FILE_DIR:toohuman>
         VERBATIM
     )
+endif()
+
+# Standalone tools are never part of a normal game build.
+find_package(OpenSSL QUIET COMPONENTS Crypto)
+if(TARGET OpenSSL::Crypto)
+    add_executable(check_save EXCLUDE_FROM_ALL src/check_save.cpp)
+    target_link_libraries(check_save PRIVATE rex::runtime OpenSSL::Crypto)
+    rexglue_apply_target_settings(check_save)
+endif()
+
+if(TARGET toohuman_recomp AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    add_executable(check_guest EXCLUDE_FROM_ALL
+        tests/check_guest.cpp src/guest_hooks.cpp src/playtest_state.cpp)
+    target_include_directories(check_guest PRIVATE src ${REXGLUE_ENTRYPOINT_INCLUDE_DIR})
+    target_link_libraries(check_guest PRIVATE toohuman_recomp rex::runtime)
+    rexglue_apply_target_settings(check_guest)
 endif()

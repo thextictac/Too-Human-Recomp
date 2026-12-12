@@ -1,0 +1,195 @@
+// Link the actual generated bodies, without the app or a game image.
+#include "toohuman_pch.h"
+#include "playtest_state.h"
+#include "guest_hooks.h"
+#include <rex/system/function_dispatcher.h>
+
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+
+DECLARE_REX_FUNC(sub_82803CF0);
+DECLARE_REX_FUNC(sub_82803A18);
+DECLARE_REX_FUNC(sub_8249BF68);
+DECLARE_REX_FUNC(sub_824F6BC8);
+
+namespace {
+void Check(bool ok, const char* message) {
+  if (!ok) {
+    std::fprintf(stderr, "FAIL - %s\n", message);
+    std::exit(1);
+  }
+}
+
+constexpr uint32_t kCallback = REX_CODE_BASE + 0x100;
+
+void Callback(PPCContext& ctx, uint8_t* base) {
+  const auto state = ctx.r3.u32;
+  const auto handler = REX_LOAD_U32(state + 0x50);
+  Check(get_jmp_buf_map().contains(handler + 16), "missing host setjmp");
+  if (ctx.r4.u32 == 0) {
+    return;
+  }
+  if (ctx.r4.u32 == 2) {
+    ctx.r4.u32 = kCallback;
+    ctx.r5.u32 = 1;
+    sub_82803CF0(ctx, base);
+    Check(ctx.r3.u32 == 1 && REX_LOAD_U32(state + 0x50) == handler, "nested handler");
+    ctx.r3.u32 = state;
+  }
+  // Exercise the VM error path with no custom error function. It should
+  // return status 1 to the nearest protected call and skip the panic/exit.
+  ctx.r31.u64 = 0xdeadbeef;
+  sub_82803A18(ctx, base);
+  Check(false, "script error returned to the failing callback");
+}
+
+void CheckProtectedCalls(uint8_t* base) {
+  constexpr uint32_t state = 0x10000, sp = 0x30000, lr = 0x83012340;
+  REX_STORE_U32(state + 8, 0x10108);
+  REX_STORE_U32(0x10100, 4);
+  REX_STORE_U32(0x10104, 0x10200);
+  REX_STORE_U8(0x10204, 4);
+  constexpr char message[] = "synthetic\nerror";
+  REX_STORE_U32(0x1020C, sizeof(message) - 1);
+  std::memcpy(base + 0x10210, message, sizeof(message));
+  REX_LOOKUP_FUNC(base, kCallback) = &Callback;
+  for (uint32_t mode : {0, 1, 2, 0}) {
+    PPCContext ctx{};
+    ctx.r1.u32 = sp;
+    ctx.lr = lr;
+    ctx.r31.u64 = 0x123456789abcdef0;
+    ctx.r3.u32 = state;
+    ctx.r4.u32 = kCallback;
+    ctx.r5.u32 = mode;
+    sub_82803CF0(ctx, base);
+    Check(ctx.r3.u32 == (mode != 0), "script status");
+    Check(ctx.r1.u32 == sp && ctx.lr == lr && ctx.r31.u64 == 0x123456789abcdef0,
+          "stack and nonvolatile registers");
+    Check(REX_LOAD_U32(state + 0x50) == 0, "handler chain");
+  }
+}
+
+void CheckWellRoomDispatch(uint8_t* base) {
+  constexpr uint32_t receiver = 0x12000, table = 0x8214B5A8;
+  REX_STORE_U32(receiver, table);
+  REX_STORE_U32(table + 0x6DC, kCallback);
+  REX_LOOKUP_FUNC(base, kCallback) = [](PPCContext& ctx, uint8_t*) {
+    Check(ctx.r3.u32 == receiver && ctx.r12.u32 == table &&
+          ctx.ctr.u32 == kCallback && ctx.lr == 0x83012340, "well room tail dispatch");
+    ctx.r3.u64 = 42;
+  };
+  PPCContext ctx{};
+  ctx.r3.u32 = receiver;
+  ctx.lr = 0x83012340;
+  sub_824F6BC8(ctx, base);
+  Check(ctx.r3.u32 == 42, "well room callback result");
+}
+
+void CheckEquip(rex::Runtime& runtime) {
+  auto* base = runtime.memory()->virtual_membase();
+  constexpr uint32_t thunk = 0x8249CBA0, table = 0x8214C0D0, method = 0x826E0488;
+  constexpr uint32_t receiver = 0x12000, delegate = 0x11000;
+  REX_STORE_U32(thunk, 0x81830000);
+  REX_STORE_U32(thunk + 4, 0x816C049C);
+  REX_STORE_U32(thunk + 8, 0x7D6903A6);
+  REX_STORE_U32(thunk + 12, 0x4E800420);
+  REX_STORE_U32(receiver, table);
+  REX_STORE_U32(table + 0x49C, method);
+  REX_STORE_U32(delegate + 0x18, thunk);
+  REX_STORE_U32(0x832B9634, 1);  // cached inventory type descriptor
+  REX_STORE_U32(table + 0x28, kCallback);
+  REX_LOOKUP_FUNC(base, kCallback) = [](PPCContext& ctx, uint8_t*) {
+    Check(ctx.r4.u32 == 0x832B9630, "inventory type");
+    ctx.r3.u64 = 1;
+  };
+  static unsigned calls = 0;
+  REX_LOOKUP_FUNC(base, method) = [](PPCContext& ctx, uint8_t*) {
+    Check(ctx.r3.u32 == receiver && ctx.r12.u32 == table && ctx.r11.u32 == method &&
+          ctx.ctr.u32 == method && ctx.lr == 0x8249BF98, "inventory tail dispatch");
+    ++calls;
+  };
+  auto invoke = [&] {
+    PPCContext ctx{};
+    ctx.r1.u32 = 0x30000;
+    ctx.r3.u32 = delegate;
+    ctx.r4.u32 = receiver;
+    ctx.lr = 0x83012340;
+    sub_8249BF68(ctx, base);
+    Check(ctx.r1.u32 == 0x30000 && ctx.lr == 0x83012340, "delegate return");
+  };
+  setenv("TOOHUMAN_EQUIP_PROBE", "off", 1);
+  toohuman::InstallEquipProbe(runtime);
+  Check(!REX_LOOKUP_FUNC(base, thunk), "probe disabled");
+  setenv("TOOHUMAN_EQUIP_PROBE", "trace", 1);
+  toohuman::InstallEquipProbe(runtime);
+  Check(REX_LOOKUP_FUNC(base, thunk), "trace registration");
+  invoke();
+  Check(calls == 0, "trace must not dispatch");
+  runtime.function_dispatcher()->SetFunction(thunk, nullptr);
+  unsetenv("TOOHUMAN_EQUIP_PROBE");
+  toohuman::InstallEquipProbe(runtime);
+  invoke();
+  Check(calls == 1, "known slot");
+  REX_STORE_U32(table + 0x49C, 0);
+  invoke();
+  REX_STORE_U32(table + 0x49C, kCallback);
+  invoke();
+  REX_STORE_U32(table + 0x49C, method);
+  REX_LOOKUP_FUNC(base, method) = nullptr;
+  invoke();
+  Check(calls == 1, "invalid slots");
+}
+
+void CheckActors(rex::memory::Memory* memory) {
+  auto* base = memory->virtual_membase();
+  const auto engine = memory->SystemHeapAlloc(0x1000);
+  const auto list = engine + 0x200;
+  const auto pawn = memory->SystemHeapAlloc(0x1000);
+  Check(engine && pawn, "fake actors");
+  REX_STORE_U32(engine + 0x12c, list);
+  REX_STORE_U32(engine + 0x130, 1);
+  REX_STORE_U32(engine + 0x134, 2);
+  REX_STORE_U32(list, pawn);
+  REX_STORE_U32(list + 4, pawn);  // stale pointer in spare capacity
+  REX_STORE_U32(pawn, 0x821ed530);
+  REX_STORE_U32(pawn + 0x840, 30);
+  REX_STORE_U32(pawn + 0x880, 60);
+  REX_STORE_U32(pawn + 0x884, 7);
+  REX_STORE_U32(pawn + 0xc64, 9);
+  auto actors = [&] { return toohuman::ActorsJson(base, engine, pawn); };
+  const auto json = actors();
+  Check(json.find("\"player\":true") != std::string::npos &&
+        json.find("\"damage_884\":7,\"damage_c64\":9") != std::string::npos &&
+        json.find("},{") == std::string::npos, "actor count and damage words");
+  REX_STORE_U32(engine + 0x130, 3);
+  Check(actors() == "[]", "invalid array size");
+  REX_STORE_U32(engine + 0x130, 0);
+  Check(actors() == "[]", "empty array");
+  REX_STORE_U32(engine + 0x130, 1);
+  Check(memory->LookupHeap(pawn)->Protect(pawn, 0x1000, rex::memory::kMemoryProtectNoAccess),
+        "protect stale pawn");
+  Check(actors() == "[]", "inaccessible actor");
+}
+}  // namespace
+
+int main() {
+  rex::Runtime runtime(".");
+  Check(!runtime.Setup({.tool_mode = true}), "tool runtime");
+  auto* memory = runtime.memory();
+  using namespace rex::memory;
+  Check(runtime.function_dispatcher()->InitializeFunctionTable(
+            REX_CODE_BASE, REX_CODE_SIZE, REX_IMAGE_BASE, REX_IMAGE_SIZE, true),
+        "test dispatch table");
+  for (uint32_t addr : {0x10000u, 0x82140000u, 0x82490000u, 0x832B0000u}) {
+    auto* heap = memory->LookupHeap(addr);
+    Check(heap && heap->AllocFixed(addr, 0x30000, heap->page_size(),
+                                  kMemoryAllocationReserve | kMemoryAllocationCommit,
+                                  kMemoryProtectRead | kMemoryProtectWrite), "test memory");
+  }
+  CheckProtectedCalls(memory->virtual_membase());
+  CheckWellRoomDispatch(memory->virtual_membase());
+  CheckEquip(runtime);
+  CheckActors(memory);
+  std::puts("Protected calls, inventory dispatch and actor telemetry passed");
+}

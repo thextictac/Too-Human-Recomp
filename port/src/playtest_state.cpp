@@ -1,5 +1,8 @@
 #include "toohuman_pch.h"
+#include "guest_read.h"
+#include "playtest_state.h"
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <chrono>
@@ -46,27 +49,23 @@ struct NamedFlag {
 
 using FlagGroup = std::vector<NamedFlag>;
 
-bool IsGameHeapAddress(uint32_t address, uint32_t bytes = 4) {
-  return address >= 0x10000 && address <= 0x70000000 - bytes && (address & 3) == 0;
-}
-
 uint32_t LocalPawn(uint8_t* base) {
   const auto engine = REX_LOAD_U32(kGameEngine);
-  if (!IsGameHeapAddress(engine, kLocalControllerCount + 4) ||
+  if (!ReadableGameRange(base, engine, kLocalControllerCount + 4) ||
       REX_LOAD_U32(engine + kLocalControllerCount) != 1) {
     return 0;
   }
   const auto controllers = REX_LOAD_U32(engine + kLocalControllers);
-  if (!IsGameHeapAddress(controllers)) {
+  if (!ReadableGameRange(base, controllers, 4)) {
     return 0;
   }
   const auto controller = REX_LOAD_U32(controllers);
-  if (!IsGameHeapAddress(controller, kControllerPawn + 4) ||
+  if (!ReadableGameRange(base, controller, kControllerPawn + 4) ||
       REX_LOAD_U32(controller) != kBalderControllerVTable) {
     return 0;
   }
   const auto pawn = REX_LOAD_U32(controller + kControllerPawn);
-  if (!IsGameHeapAddress(pawn, kCharacterData + 4) ||
+  if (!ReadableGameRange(base, pawn, kCharacterData + 4) ||
       REX_LOAD_U32(pawn) != kBalderPawnVTable) {
     return 0;
   }
@@ -79,7 +78,7 @@ std::string CheckpointMap(uint8_t* base, uint32_t character) {
   }
   const auto name = REX_LOAD_U32(character + kCheckpointMap);
   const auto length = REX_LOAD_U32(character + kCheckpointMap + 4);
-  if (length < 2 || length > 96 || !IsGameHeapAddress(name, length * 2) ||
+  if (length < 2 || length > 96 || !ReadableGameRange(base, name, length * 2) ||
       REX_LOAD_U16(name + (length - 1) * 2) != 0) {
     return {};
   }
@@ -127,7 +126,7 @@ void LoadFlagNames(uint8_t* base, FlagGroup& game, FlagGroup& checkpoints) {
 }
 
 void DumpBlock(uint8_t* base, std::ofstream& f, std::string_view tag, uint32_t addr, uint32_t len) {
-  if (!IsGameHeapAddress(addr, len)) {
+  if (!ReadableGameRange(base, addr, len)) {
     return;
   }
   f << tag << " @ " << fmt::format("{:08x}", addr) << "\n";
@@ -139,13 +138,13 @@ void DumpBlock(uint8_t* base, std::ofstream& f, std::string_view tag, uint32_t a
 // Resolve one candidate pointer-array into compact actor lines (vtable,
 // position, health) so enemy actors can be identified from a live dump.
 void DumpActorList(uint8_t* base, std::ofstream& f, std::string_view tag, uint32_t list_addr, uint32_t count) {
-  if (!IsGameHeapAddress(list_addr, count * 4)) {
+  if (!count || count > 256 || !ReadableGameRange(base, list_addr, count * 4)) {
     return;
   }
   f << "LIST " << tag << " @ " << fmt::format("{:08x}", list_addr) << "\n";
   for (uint32_t i = 0; i < count; ++i) {
     const auto ptr = REX_LOAD_U32(list_addr + i * 4);
-    if (!IsGameHeapAddress(ptr, 0x900)) {
+    if (!ReadableGameRange(base, ptr, kMaxHealth + 4)) {
       continue;
     }
     const auto vt = REX_LOAD_U32(ptr);
@@ -161,23 +160,32 @@ void DumpActorList(uint8_t* base, std::ofstream& f, std::string_view tag, uint32
   }
 }
 
-// Serialize the live actor list (engine+0x12c) as JSON for telemetry. Only
-// entries whose first word is an image vtable are real actors; the array holds
-// the player, friendlies, and enemies with world position and health.
-std::string ActorsJson(uint8_t* base, uint32_t player_pawn) {
-  const auto engine = REX_LOAD_U32(kGameEngine);
-  if (!IsGameHeapAddress(engine, 0x130)) {
+// TArray at engine+0x12c. Slots after Num can still point at valid pawns.
+uint32_t ActorSlots(uint8_t* base, uint32_t engine) {
+  const auto size = REX_LOAD_U32(engine + 0x130);
+  const auto capacity = REX_LOAD_U32(engine + 0x134);
+  if (size > capacity || capacity > 0x7fffffff) {
+    return 0;
+  }
+  return std::min<uint32_t>(size, 256);
+}
+
+}  // namespace
+
+std::string toohuman::ActorsJson(uint8_t* base, uint32_t engine, uint32_t player_pawn) {
+  if (!ReadableGameRange(base, engine, 0x138)) {
     return "[]";
   }
   const auto list = REX_LOAD_U32(engine + 0x12c);
-  if (!IsGameHeapAddress(list, 4)) {
+  const auto slots = ActorSlots(base, engine);
+  if (!slots || !ReadableGameRange(base, list, slots * 4)) {
     return "[]";
   }
   std::string out = "[";
   int count = 0;
-  for (uint32_t i = 0; i < 256 && count < 64; ++i) {
+  for (uint32_t i = 0; i < slots && count < 64; ++i) {
     const auto ptr = REX_LOAD_U32(list + i * 4);
-    if (!IsGameHeapAddress(ptr, 0x900)) {
+    if (!ReadableGameRange(base, ptr, kCanTakeDamage + 4)) {
       continue;
     }
     const auto vt = REX_LOAD_U32(ptr);
@@ -201,14 +209,20 @@ std::string ActorsJson(uint8_t* base, uint32_t player_pawn) {
     if (count > 0) {
       out += ",";
     }
+    const auto secondary = ReadableGameRange(base, ptr, kSecondaryDamageSwitch + 4)
+                               ? std::to_string(REX_LOAD_U32(ptr + kSecondaryDamageSwitch))
+                               : "null";
     out += fmt::format("{{\"x\":{},\"y\":{},\"z\":{},\"hp\":{},\"max\":{},\"vt\":{},"
-                       "\"player\":{}}}",
-                       fx, fy, fz, hp, maxhp, vt, ptr == player_pawn);
+                       "\"player\":{},\"ptr\":{},\"damage_884\":{},\"damage_c64\":{}}}",
+                       fx, fy, fz, hp, maxhp, vt, ptr == player_pawn, ptr,
+                       REX_LOAD_U32(ptr + kCanTakeDamage), secondary);
     ++count;
   }
   out += "]";
   return out;
 }
+
+namespace {
 
 // One-shot structure dump used to locate the actor/pawn list for enemy
 // telemetry. Writes <state>.dump; enabled only via TOOHUMAN_PLAYTEST_DUMP=1.
@@ -220,36 +234,31 @@ void DumpDiagnostics(uint8_t* base, const std::filesystem::path& state_path) {
     return;
   }
   const auto engine = REX_LOAD_U32(kGameEngine);
-  if (!IsGameHeapAddress(engine, 0x800)) {
+  if (!ReadableGameRange(base, engine, 0x800)) {
     f << "engine invalid: " << fmt::format("{:08x}", engine) << "\n";
     return;
   }
   DumpBlock(base, f, "ENGINE", engine, 0x800);
   for (uint32_t off = 0; off < 0x400; off += 4) {
     const auto p = REX_LOAD_U32(engine + off);
-    if (IsGameHeapAddress(p, 0x80)) {
-      DumpBlock(base, f, fmt::format("ENG+{:x}", off), p, 0x200);
-    }
+    DumpBlock(base, f, fmt::format("ENG+{:x}", off), p, 0x200);
   }
-  if (IsGameHeapAddress(engine + kLocalControllers, 8)) {
-    const auto controllers = REX_LOAD_U32(engine + kLocalControllers);
-    if (IsGameHeapAddress(controllers, 0x80)) {
-      DumpBlock(base, f, "CONTROLLERS", controllers, 0x80);
-      for (uint32_t i = 0; i < 8; ++i) {
-        const auto ctrl = REX_LOAD_U32(controllers + i * 4);
-        if (IsGameHeapAddress(ctrl, 0xA00)) {
-          DumpBlock(base, f, fmt::format("CTRL[{}]", i), ctrl, 0xA00);
-          const auto pawn = REX_LOAD_U32(ctrl + kControllerPawn);
-          if (IsGameHeapAddress(pawn, 0x1900)) {
-            DumpBlock(base, f, fmt::format("PAWN[{}]", i), pawn, 0x1900);
-          }
-        }
+  const auto controllers = REX_LOAD_U32(engine + kLocalControllers);
+  const auto count = REX_LOAD_U32(engine + kLocalControllerCount);
+  if (count && count <= 8 && ReadableGameRange(base, controllers, count * 4)) {
+    DumpBlock(base, f, "CONTROLLERS", controllers, count * 4);
+    for (uint32_t i = 0; i < count; ++i) {
+      const auto ctrl = REX_LOAD_U32(controllers + i * 4);
+      if (ReadableGameRange(base, ctrl, 0xA00)) {
+        DumpBlock(base, f, fmt::format("CTRL[{}]", i), ctrl, 0xA00);
+        const auto pawn = REX_LOAD_U32(ctrl + kControllerPawn);
+        DumpBlock(base, f, fmt::format("PAWN[{}]", i), pawn, 0x1900);
       }
     }
   }
   DumpActorList(base, f, "ENG88", REX_LOAD_U32(engine + 0x88), 128);
   DumpActorList(base, f, "ENG174", REX_LOAD_U32(engine + 0x174), 128);
-  DumpActorList(base, f, "ENG12c", REX_LOAD_U32(engine + 0x12c), 64);
+  DumpActorList(base, f, "ENG12c", REX_LOAD_U32(engine + 0x12c), ActorSlots(base, engine));
   DumpActorList(base, f, "ENG15c", REX_LOAD_U32(engine + 0x15c), 64);
 }
 
@@ -259,7 +268,7 @@ std::string ActiveFlags(uint8_t* base, uint32_t character, uint32_t offset, cons
   }
   const auto words = REX_LOAD_U32(character + offset);
   const auto count = REX_LOAD_U32(character + offset + 4);
-  if (count == 0 || count > 32 || !IsGameHeapAddress(words, count * 4)) {
+  if (count == 0 || count > 32 || !ReadableGameRange(base, words, count * 4)) {
     return "null";
   }
   std::array<uint32_t, 32> values{};
@@ -354,11 +363,11 @@ class PlaytestState {
       LoadFlagNames(base, game_flags_, checkpoint_flags_);
     }
     auto character = REX_LOAD_U32(pawn + kCharacterData);
-    if (!IsGameHeapAddress(character, kCheckpointFlags + 8)) {
+    if (!ReadableGameRange(base, character, kCheckpointFlags + 8)) {
       character = 0;
     }
     const auto map = CheckpointMap(base, character);
-    const auto actors = ActorsJson(base, pawn);
+    const auto actors = toohuman::ActorsJson(base, REX_LOAD_U32(kGameEngine), pawn);
     Publish(fmt::format("{{\"version\":1,\"sequence\":{},\"status\":\"{}\","
                         "\"pawn\":{},\"position\":{},\"health\":{},\"max_health\":{},"
                         "\"damage_events\":{},\"game_flags\":{},\"checkpoint_flags\":{},"

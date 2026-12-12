@@ -34,6 +34,34 @@ BUTTONS = {
 AXES = ("lx", "ly", "rx", "ry", "lt", "rt")
 CHECKS = ("expect_log", "expect_flag", "expect_checkpoint_map")
 DISCOVERY_REPORT = re.compile(rb"\[port-discovery\] unregistered function call: (0x[\da-fA-F]{8})")
+DIAGNOSTIC_REPORT = re.compile(
+    rb"\[port-(?:script|exit|equip|discovery)\]|BaseHeap::Alloc page count too big"
+)
+
+
+def log_summary(log):
+    """Summarize one attempt, including messages preceding cleanup failures."""
+    samples = []
+    discoveries = Counter()
+    faults = 0
+    diagnostics = []
+    if log:
+        with log.open("rb") as stream:
+            for number, line in enumerate(stream, 1):
+                faults += line.count(FAULT)
+                samples.extend(int(match[1]) for match in SWAP_REPORT.finditer(line))
+                discoveries.update(address.decode() for address in DISCOVERY_REPORT.findall(line))
+                if DIAGNOSTIC_REPORT.search(line):
+                    diagnostics.append({"line": number, "text": line[:640].decode(errors="replace").strip()})
+                    # Preserve the earliest clue and the lead-up to a late failure.
+                    if len(diagnostics) > 12:
+                        del diagnostics[1]
+    return {"log": str(log) if log else None, "guest_faults": faults,
+            "unregistered_calls": dict(sorted(discoveries.items())),
+            "diagnostics": diagnostics,
+            "swaps_per_2s": {"samples": len(samples), "min": min(samples),
+                             "median": statistics.median(samples), "max": max(samples)}
+            if samples else None}
 
 
 def publish(path, payload):
@@ -141,6 +169,7 @@ class Playtest:
         self.lock_health = lock_health
         self.screenshots = screenshots
         self.last_player_state = None
+        self.pending_step = None
         self.navigation = Navigation(self)
 
     def start(self):
@@ -372,17 +401,9 @@ class Playtest:
         return state
 
     def summary(self, status, completed, passed_checks):
-        log = self.runtime_log()
-        data = log.read_bytes() if log else b""
-        samples = [int(match[1]) for match in SWAP_REPORT.finditer(data)]
-        discovery_calls = Counter(address.decode() for address in DISCOVERY_REPORT.findall(data))
         return {"status": status, "steps_completed": completed, "checks_passed": passed_checks,
-                "launcher_log": str(self.launcher_log), "log": str(log) if log else None,
-                "guest_faults": data.count(FAULT),
-                "unregistered_calls": dict(sorted(discovery_calls.items())),
-                "swaps_per_2s": {"samples": len(samples), "min": min(samples),
-                                 "median": statistics.median(samples), "max": max(samples)}
-                if samples else None}
+                "launcher_log": str(self.launcher_log), "pending_step": self.pending_step,
+                **log_summary(self.runtime_log())}
 
 
 def run_phase(session, route, recipe_path, steps, goal, status="ready"):
@@ -407,14 +428,17 @@ def run_phase(session, route, recipe_path, steps, goal, status="ready"):
             except ValueError as error:
                 emit({"status": "invalid", "error": str(error)})
                 continue
+            session.pending_step = {"step": len(route["steps"]) + 1, "action": step}
             try:
                 detail = session.step(kind, step)
             except ActionUnavailable as error:
                 emit({"status": "action_failed", "action": step, "error": str(error), **session.observe()})
                 if not interactive:
                     raise
+                session.pending_step = None
                 last_step_end = time.monotonic()
                 continue
+            session.pending_step = None
             if interactive:
                 idle = round(started - last_step_end, 3)
                 delay = idle + step.get("delay_before", 0)
@@ -452,6 +476,8 @@ def run_phase(session, route, recipe_path, steps, goal, status="ready"):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
+    report = modes.add_parser("report", help="summarize an existing toohuman.log offline")
+    report.add_argument("log", type=Path)
     session = modes.add_parser("session", help="read JSON steps from stdin")
     session.add_argument("checkpoint")
     run = modes.add_parser("run", help="run a saved route from a fresh profile")
@@ -467,6 +493,12 @@ def main():
         mode.add_argument("--telemetry", action="store_true", help="report native player state for each step")
         mode.add_argument("--lock-health", action="store_true", help="protect the local player and report telemetry")
     args = parser.parse_args()
+    if args.mode == "report":
+        try:
+            emit(log_summary(args.log))
+        except OSError as error:
+            parser.error(str(error))
+        return 0
     interactive = args.mode == "session"
     try:
         goal_path = args.goal

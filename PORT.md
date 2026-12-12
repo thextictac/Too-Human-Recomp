@@ -181,16 +181,44 @@ menus, and combat at roughly 100–115 guest swaps per second. Passing
 - The local build uses LLVM 23.1.2 under `/home/nick/toolchains`. Its
   `llvm-shim` directory supplies the compiler names expected by the preset.
   Run the port's `toohuman_codegen` target before compiling fresh generated
-  sources. Apply the
-  [generated-code edits](patches/generated-code-patches.md) before building
-  the `toohuman` target. Codegen rewrites the generated code when its inputs
-  change.
+  sources. Configure again to include the generated sources and build
+  `toohuman`. The manifest applies the [event adapter and CRT handling](patches/generated-code-patches.md)
+  on every regeneration.
 - The local launcher picks up `/home/nick/toolchains/glib-schemas` for GTK
   dialogs. This schema copy supplies the `antialiasing` key that the system
   moved out of `org.gnome.settings-daemon.plugins.xsettings`.
 
 See [DEVLOG.md](DEVLOG.md) for debugging history and remaining guest driver,
 rendering, and character-flow issues.
+
+## Offline checks
+
+After codegen and reconfiguration, run these from the repository root.
+The optional `check_save` target requires OpenSSL development files
+(`libssl-dev` on Ubuntu) at configure time.
+
+```bash
+build="$PWD/port/out/build/linux-amd64-release"
+cmake --build "$build" --target check_guest check_save
+TOOHUMAN_BUILD_DIR="$build" python3 tools/test_offline.py -v
+```
+
+`check_guest` exercises generated functions using synthetic memory and callbacks.
+`check_save` uses ReXGlue tool mode to read the USA retail digest resource.
+It opens saves read-only. To verify individual files, pass the extraction
+directory followed by one or more paths to `savegame.txt`. Exit status 0
+means every digest matched, 1 means at least one file failed and 2 indicates
+a setup or usage error. A digest match covers only the declared used region.
+
+```bash
+"$build/check_save" extracted checkpoints/*/*/4D5307DE/00000001/*/savegame.txt
+python3 tools/playtest.py report /path/to/toohuman.log
+```
+
+The report scans one existing log. Both the report and playtest summaries
+include the first and latest diagnostic lines with line numbers. A run
+interrupted during a command also records `pending_step` separately from
+the completed route. These checks do not start the game or Xvfb.
 
 ## Known issues
 
@@ -403,6 +431,13 @@ previous fresh sample. The checkpoint map describes the saved location. Use
 position and confirmed landmarks for individual rooms within that map. If a
 movement command produces almost no displacement, try a different direction
 and check the next position before extending the move.
+
+The actor sample scans up to 256 live slots and reports up to 64 plausible
+pawns. Use `actors[].ptr` to distinguish nearby actors of the same type within
+a sample. Addresses can be reused after despawn. `damage_884` and `damage_c64`
+are raw 32-bit words at the two known player damage offsets. The second is
+null if the readable region ends early. Their meaning on other actor types
+still needs confirmation.
 
 Use `--lock-health` on a copied profile to enable both telemetry and the local
 player's native god-mode damage switches. The hook resolves the active pawn

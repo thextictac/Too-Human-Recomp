@@ -3286,3 +3286,58 @@ exit 1), the same null-vtable-dispatch signature as the Equip thunk. EQUIPMENT
 at least renders; SKILLS dies during construction. Documented in
 `docs/KNOWN-ISSUES.md` as the top RPG portability gap. The Cyberspace run had
 already been saved (`8d8219af…`) and snapshotted before this.
+
+## SKILLS diagnostics — 2026-12-11
+
+The p24 game process exited on signal 5 after a null indirect call and a heap
+allocation rejection on the same thread. The heap path returns failure. The
+old log lacks the SKILLS return address and receiver, so the Equip thunk's
+`+0x49C` slot remains a hypothesis for SKILLS.
+
+Rebuilt the SDK runtime with guest-register and guarded receiver/vtable
+logging for unresolved calls. The allocator reports the requested size,
+page counts, range, and guest LR/SP. The isolated diagnostic build and
+reproduction steps are recorded in [Known issues](docs/KNOWN-ISSUES.md).
+The game was left for a later live test.
+
+## Observed thunk registrations — 2026-12-11
+
+Registered three retail receiver adjustors (`0x823E3758`, `0x823E4E78`,
+`0x823E6978`) and the `FireWeapon` virtual thunk (`0x824F6B58`). Codegen
+added exactly those four entries. A synthetic test of the generated bodies
+verified each tail target, receiver adjustment, and preserved guest LR.
+Staged the Linux build with the SKILLS diagnostics at
+`port/out/observed-thunks-20261211`. The mechanic and menu checks remain
+for live testing.
+
+## Offline script recovery and save verification — 2026-12-11
+
+The guest CRT setjmp at `0x82EC5460` and longjmp at `0x82A566A0` now use
+ReXGlue's native recovery path. Codegen emitted five setjmp and 24 longjmp
+sites. A synthetic VM call reached its handler on error and restored the
+stack, LR, r31 and the previous handler, including nested calls. The event
+switch adapter now survives regeneration through a manifest hook.
+
+The Linux build in `port/out/script-recovery-20261211` includes the existing
+runtime diagnostics, optional script logging and a guarded Equip probe.
+The generated delegate and type-check path passed synthetic tests for
+trace, dispatch and rejected targets. The SKILLS and Equip outcomes still
+need a live test. See [Known issues](docs/KNOWN-ISSUES.md#offline-menu-recovery-build-2026-12-11).
+
+[Offline checks](PORT.md#offline-checks) also cover live actor bounds,
+interrupted playtest commands, saved-log reports and TH1 digest validation.
+All sixteen bundled save containers matched. Changes inside the used region
+failed verification while a padding-only change passed. No game was launched.
+
+## Campaign1 overnight run and live verification — 2026-12-12
+
+The overnight run reached the third well and remained in Cyberspace. Save &
+Quit completed, both save containers passed validation, and Continue resumed
+at the Level 8 well-room entrance. The third-well flag did not persist.
+
+Registered the missing virtual call at `0x824F6BC8` and enabled guarded Equip
+dispatch by default. On a copied profile, changing equipment and spending
+one skill point survived a cold restart. The rebuilt port completed 298
+steps without guest faults or unresolved calls. All five offline tests
+passed. See [campaign1 verification](docs/KNOWN-ISSUES.md#campaign1-verification-december-12)
+for remaining script errors, coverage limits and replay details.

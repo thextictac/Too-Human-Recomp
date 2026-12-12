@@ -381,6 +381,19 @@ index 56ee43bf..3cf6b058 100644
      std::vector<SwapchainFramebuffer> swapchain_framebuffers;
    };
  
+diff --git a/include/rex/system/xmemory.h b/include/rex/system/xmemory.h
+--- a/include/rex/system/xmemory.h
++++ b/include/rex/system/xmemory.h
+@@ -222,6 +222,9 @@
+   // range.
+   rex::memory::PageAccess QueryRangeAccess(uint32_t low_address, uint32_t high_address);
+
++  // Reads an aligned guest word from a committed and readable virtual or XEX page.
++  bool TryReadU32(uint32_t address, uint32_t* out_value);
++
+   bool Save(stream::ByteStream* stream);
+   bool Restore(stream::ByteStream* stream);
+
 diff --git a/src/audio/sdl/sdl_audio_driver.cpp b/src/audio/sdl/sdl_audio_driver.cpp
 index 20a2cd84..105a8afb 100644
 --- a/src/audio/sdl/sdl_audio_driver.cpp
@@ -2573,13 +2586,15 @@ index 57fd1614..ba997b31 100644
      XThread::GetCurrentThread()->DeliverAPCs();
    }
 diff --git a/src/system/function_dispatcher.cpp b/src/system/function_dispatcher.cpp
-index bd431095..a9c3b23a 100644
 --- a/src/system/function_dispatcher.cpp
 +++ b/src/system/function_dispatcher.cpp
-@@ -13,12 +13,14 @@
+@@ -13,15 +13,21 @@
   *              role as a function dispatch table rather than a CPU emulator.
   */
  
++#include <limits>
++#include <mutex>
++#include <optional>
 +#include <unordered_set>
  #include <rex/assert.h>
  #include <rex/dbg.h>
@@ -2591,26 +2606,68 @@ index bd431095..a9c3b23a 100644
  #include <rex/runtime.h>
  #include <rex/system/function_dispatcher.h>
  #include <rex/system/thread_state.h>
-@@ -35,8 +37,13 @@ FunctionDispatcher* GetBoundFunctionDispatcher() {
++#include <rex/system/xmemory.h>
+
+ namespace rex::runtime {
+
+@@ -32,11 +38,49 @@
+   return runtime ? runtime->function_dispatcher() : nullptr;
+ }
+
++std::optional<uint32_t> ReadGuestWord(memory::Memory& memory, uint32_t address) {
++  if (address < 0x10000) {
++    return std::nullopt;
++  }
++  auto* heap = memory.LookupHeap(address);
++  uint32_t value;
++  return heap && heap->TryReadU32(address, &value) ? std::optional{value} : std::nullopt;
++}
++
  }  // namespace
  
- static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* /*base*/) {
+-static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* /*base*/) {
 -  REX_FATAL("Call to invalid or unregistered function at guest address 0x{:08X}",
 -            ctx.last_indirect_target);
-+  // PORT DISCOVERY PATCH: log instead of abort so one boot reveals every
-+  // unregistered indirect target. Revert for release builds.
-+  static std::unordered_set<uint32_t> reported;
-+  if (reported.insert(ctx.last_indirect_target).second) {
-+    REXLOG_ERROR("[port-discovery] unregistered function call: 0x{:08X}",
-+                 ctx.last_indirect_target);
++static void InvalidFunctionTrap(PPCContext& ctx, uint8_t* base) {
++  // Preserve discovery behavior, but distinguish null calls at different return PCs.
++  const uint32_t target = ctx.last_indirect_target;
++  const uint32_t lr = static_cast<uint32_t>(ctx.lr);
++  const uint64_t key = (uint64_t{target} << 32) | (target == 0 ? lr : 0);
++  {
++    static std::mutex report_mutex;
++    static std::unordered_set<uint64_t> reported;
++    std::lock_guard lock(report_mutex);
++    if (!reported.insert(key).second) {
++      return;
++    }
 +  }
++
++  constexpr uint32_t kMenuSlotOffset = 0x49C;
++  std::optional<uint32_t> vptr, slot;
++  auto* runtime = Runtime::instance();
++  auto* memory = runtime ? runtime->memory() : nullptr;
++  if (base && memory && memory->virtual_membase() == base) {
++    vptr = ReadGuestWord(*memory, ctx.r3.u32);
++    if (vptr && *vptr >= 0x10000 &&
++        *vptr <= std::numeric_limits<uint32_t>::max() - kMenuSlotOffset) {
++      slot = ReadGuestWord(*memory, *vptr + kMenuSlotOffset);
++    }
++  }
++  REXLOG_ERROR(
++      "[port-discovery] unregistered function call: 0x{:08X} "
++      "guest_lr=0x{:08X} guest_sp=0x{:08X} r3=0x{:08X} r4=0x{:08X} r5=0x{:08X} "
++      "r11=0x{:08X} r12=0x{:08X} r3_vptr={} vptr_slot_49c={}",
++      target, lr, ctx.r1.u32, ctx.r3.u32, ctx.r4.u32, ctx.r5.u32, ctx.r11.u32, ctx.r12.u32,
++      vptr ? fmt::format("0x{:08X}", *vptr) : "unreadable",
++      slot ? fmt::format("0x{:08X}", *slot) : "unreadable");
  }
  
  PPCFunc* ResolveIndirectFunction(uint32_t guest_address) {
-@@ -66,6 +73,34 @@ bool FunctionDispatcher::Execute(ThreadState* thread_state, uint32_t address) {
+@@ -65,6 +109,34 @@
+   if (!fn) {
      REXCPU_ERROR("Execute({:08X}): function not in function table", address);
      return false;
-   }
++  }
 +  // PORT DIAGNOSTIC: generic kernel import trace (first 40 calls per name).
 +  {
 +    static std::unordered_map<PPCFunc*, const char*>* pd_names = nullptr;
@@ -2638,12 +2695,10 @@ index bd431095..a9c3b23a 100644
 +      REXCPU_INFO("[port-diag] Execute(82746D20) #{} fn={} lr_before={:x}", int_exec,
 +                  (void*)fn, thread_state->context()->lr);
 +    }
-+  }
+   }
  
    auto* ctx = thread_state->context();
-   auto* previous_thread_state = ThreadState::Get();
 diff --git a/src/system/xmemory.cpp b/src/system/xmemory.cpp
-index 76cc8776..ed0f26b1 100644
 --- a/src/system/xmemory.cpp
 +++ b/src/system/xmemory.cpp
 @@ -27,6 +27,7 @@
@@ -2654,7 +2709,7 @@ index 76cc8776..ed0f26b1 100644
  #include <rex/system/xmemory.h>
  #include <rex/thread.h>
  
-@@ -543,10 +544,30 @@ bool Memory::AccessViolationCallback(std::unique_lock<std::recursive_mutex> glob
+@@ -543,10 +544,30 @@
    uint32_t virtual_address = HostToGuestVirtual(host_address);
    BaseHeap* heap = LookupHeap(virtual_address);
    if (!heap || heap->heap_type() != memory::HeapType::kGuestPhysical) {
@@ -2687,6 +2742,48 @@ index 76cc8776..ed0f26b1 100644
      return false;
    }
  
+@@ -1409,7 +1430,14 @@
+
+   uint32_t available_page_count = high_page_number - low_page_number + 1;
+   if (!page_count || page_count > available_page_count) {
+-    REXSYS_ERROR("BaseHeap::Alloc page count too big for requested range");
++    auto* thread = runtime::ThreadState::Get();
++    const auto* ctx = thread ? thread->context() : nullptr;
++    REXSYS_ERROR(
++        "BaseHeap::Alloc page count too big for requested range: size=0x{:08X} "
++        "alignment=0x{:08X} pages={} available={} range=0x{:08X}..0x{:08X} "
++        "guest_lr=0x{:08X} guest_sp=0x{:08X}",
++        size, alignment, page_count, available_page_count, low_address, high_address,
++        ctx ? static_cast<uint32_t>(ctx->lr) : 0, ctx ? ctx->r1.u32 : 0);
+     return false;
+   }
+
+@@ -1822,6 +1850,25 @@
+   std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
+   auto page_entry = page_table_[page_number];
+   *out_protect = page_entry.current_protect;
++  return true;
++}
++
++bool BaseHeap::TryReadU32(uint32_t address, uint32_t* out_value) {
++  if ((heap_type_ != HeapType::kGuestVirtual && heap_type_ != HeapType::kGuestXex) ||
++      (address & 3) || address < heap_base_) {
++    return false;
++  }
++  const uint32_t offset = address - heap_base_;
++  std::lock_guard<std::recursive_mutex> heap_lock(heap_mutex_);
++  const uint32_t page_number = offset >> page_size_shift_;
++  if (page_number >= page_table_.size()) {
++    return false;
++  }
++  const auto& page = page_table_[page_number];
++  if (!(page.state & kMemoryAllocationCommit) || !(page.current_protect & kMemoryProtectRead)) {
++    return false;
++  }
++  *out_value = load_and_swap<uint32_t>(TranslateRelative(offset));
+   return true;
+ }
+
 diff --git a/src/ui/imgui_dialog.cpp b/src/ui/imgui_dialog.cpp
 index 20cec486..ab7d3dfd 100644
 --- a/src/ui/imgui_dialog.cpp

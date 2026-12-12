@@ -10,6 +10,19 @@ file_path = "../extracted/default.xex"
 out_directory_path = "generated/default"
 includes = []
 
+# The script VM's protected calls (0x82803CF0) and the other CRT users
+# must unwind the host call stack as well as restore the PPC context.
+setjmp_address = 0x82EC5460
+longjmp_address = 0x82A566A0
+
+# Event switch adapter. Replace only lwz r11,0(r31) in sub_826065E0.
+# Resume at the original slot load so the guest still selects the handler.
+[[entrypoint.midasm_hook]]
+address = 0x82606628
+name = "TooHumanEventVTable"
+registers = ["r11"]
+jump_address = 0x8260662C
+
 # Manual function entries: tail-call targets the analyzer missed (first pass).
 [entrypoint.functions."0x82549E98"]
 [entrypoint.functions."0x82628208"]
@@ -152,6 +165,9 @@ end = 0x823E2810
 # loads a vtable slot and tail-calls through it).
 [entrypoint.functions."0x824F6BB8"]
 end = 0x824F6BC8
+# Hall of Heroes well room, campaign1. Tail-call receiver slot +0x6DC.
+[entrypoint.functions."0x824F6BC8"]
+end = 0x824F6BD8
 [entrypoint.functions."0x824F6C08"]
 end = 0x824F6C18
 
@@ -214,6 +230,9 @@ end = 0x824F6B38
 end = 0x824F6B48
 [entrypoint.functions."0x824F6B48"]
 end = 0x824F6B58
+# FireWeapon delegate; builds the call through the receiver's +0x8C8 slot.
+[entrypoint.functions."0x824F6B58"]
+end = 0x824F6B68
 [entrypoint.functions."0x824F6B68"]
 end = 0x824F6B78
 [entrypoint.functions."0x824F6B78"]
@@ -264,8 +283,15 @@ end = 0x823E38FC
 [entrypoint.functions."0x828A94E0"]
 end = 0x828A9500
 
+# Receiver-adjusting thunks referenced by retail tables and observed in playtest logs.
+[entrypoint.functions."0x823E3758"]
+end = 0x823E3760
+[entrypoint.functions."0x823E4E78"]
+end = 0x823E4E84
+[entrypoint.functions."0x823E6978"]
+end = 0x823E6980
+
 # 0x8249CBA0 is the pause-ring EQUIPMENT "Equip" dispatch thunk (vtable slot
 # +0x49C): lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr, 16 bytes, end
-# 0x8249CBB0. Registering it alone is NOT safe: slot +0x49C is null at runtime,
-# so the call becomes 0x00000000 and the process dies in BaseHeap::Alloc.
-# Keep it unregistered until the slot is populated/HLE'd. See KNOWN-ISSUES S77.
+# 0x8249CBB0. Registered by InstallEquipProbe with a retail target check.
+# Keep it out of codegen so the guard and trace mode remain available.
