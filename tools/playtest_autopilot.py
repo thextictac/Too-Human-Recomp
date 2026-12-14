@@ -81,7 +81,7 @@ class Session:
         for attempt in range(3):
             try:
                 if self._fh is None:
-                    self._fh = open(self.fifo, "w")
+                    self._fh = os.fdopen(os.open(self.fifo, os.O_WRONLY | os.O_NONBLOCK), "w")
                 self._fh.write(line)
                 self._fh.flush()
                 return
@@ -125,7 +125,8 @@ class Session:
         ps = ev.get("player_state") or {}
         pos = ps.get("position")
         return {
-            "status": ev.get("status"),
+            "status": ev.get("status", ps.get("status")),
+            "yaw_deg": ps.get("yaw_deg"),
             "position": [round(v, 1) for v in pos] if pos else None,
             "health": ps.get("health"), "map": ps.get("checkpoint_map"),
             "flags": ps.get("game_flags"), "screenshot": ev.get("screenshot"),
@@ -223,9 +224,55 @@ class Session:
     def save(self):
         return self.send({"action": "save"}, timeout_extra=10)
 
-    def teleport(self, x, y, z, settle=1.3):
-        f = self.run / "teleport"
-        f.write_text(f"{x} {y} {z}")
+    def _pose_command(self, command):
+        path = self.run / "teleport"
+        tmp = path.with_suffix(".next")
+        tmp.write_text(command + "\n")
+        tmp.replace(path)
+
+    def _pose(self):
+        state = self.player()
+        if (state.get("status") != "playing" or not state.get("position")
+                or state.get("yaw_deg") is None or "sequence" not in state
+                or time.time() - (self.run / "player-state.json").stat().st_mtime > 2):
+            raise RuntimeError("need a live player and a build with yaw_deg telemetry")
+        return state
+
+    def _turn(self, state, degrees, prefix="face", settle=0):
+        if not math.isfinite(degrees):
+            raise ValueError("expected finite yaw")
+        self._pose_command(f"{prefix} {degrees % 360}")
+        sequence = state["sequence"]
+        time.sleep(settle)
+        deadline = time.monotonic() + 4
+        matches = 0
+        while time.monotonic() < deadline:
+            current = self._pose()
+            if current.get("pawn") != state.get("pawn"):
+                raise RuntimeError("player changed while turning")
+            if current["sequence"] > sequence:
+                sequence = current["sequence"]
+                error = math.remainder(current["yaw_deg"] - degrees, 360)
+                matches = matches + 1 if abs(error) <= 1 else 0
+                if matches >= 2:
+                    return current
+            time.sleep(.05)
+        raise RuntimeError(f"yaw did not settle at {degrees % 360:.1f} degrees")
+
+    def face_toward(self, x, y):
+        state = self._pose()
+        px, py, _ = state["position"]
+        if (x, y) == (px, py) or not all(map(math.isfinite, (x, y))):
+            raise ValueError("expected a distinct finite target")
+        return self._turn(state, math.degrees(math.atan2(y - py, x - px)))
+
+    def teleport(self, x, y, z, settle=1.3, *, yaw_deg=None):
+        if not all(map(math.isfinite, (x, y, z))):
+            raise ValueError("expected finite coordinates")
+        command = f"{x} {y} {z}"
+        if yaw_deg is not None:
+            return self._turn(self._pose(), yaw_deg, command, settle)
+        self._pose_command(command)
         time.sleep(settle)
 
     # ---- movement --------------------------------------------------------
@@ -250,9 +297,16 @@ class Session:
         pyn = self._move_position(ly=-S, polls=probe)
         if not all((p0, pxp, pxn, pyp, pyn)):
             return None
-        vr = ((pxp[0] - pxn[0]) / (2 * S), (pxp[1] - pxn[1]) / (2 * S))
-        vf = ((pyp[0] - pyn[0]) / (2 * S), (pyp[1] - pyn[1]) / (2 * S))
-        if math.hypot(*vr) < 1e-6 or math.hypot(*vf) < 1e-6:
+        # Probes are consecutive. Subtract the two displacements, not
+        # their endpoints (which measures only the return leg).
+        def axis(start, peak, end):
+            return tuple(((peak[i] - start[i]) - (end[i] - peak[i])) / (2 * S)
+                         for i in (0, 1))
+
+        vr, vf = axis(p0, pxp, pxn), axis(pxn, pyp, pyn)
+        right, forward = math.hypot(*vr), math.hypot(*vf)
+        # Reject sub-unit jitter and probes sliding along the same wall.
+        if min(right, forward) * S < 1 or abs(vr[0]*vf[1] - vr[1]*vf[0]) < .25*right*forward:
             return None
         return vr, vf
 
@@ -262,6 +316,7 @@ class Session:
 
         jump=True adds a jump to each drive burst so the pawn can clear
         lip/step drops (e.g. descending a staircase into a pit)."""
+        failures = 0
         for cycle in range(max_cycles):
             p = self.pos()
             if p is None:
@@ -275,9 +330,20 @@ class Session:
             if dist <= tol:
                 return True
             basis = self._axis_basis()
+            p = self.pos()
+            if not p:
+                return False
+            dx, dy = tx - p[0], ty - p[1]
+            dist = math.hypot(dx, dy)
+            if dist <= tol:
+                return True
             if basis is None:
+                failures += 1
+                if failures >= 3:
+                    return False
                 self.recenter()
                 continue
+            failures = 0
             aim = self._solve(basis[0], basis[1], dx / dist, dy / dist)
             if aim is None:
                 self.recenter()
@@ -406,6 +472,11 @@ def main():
     t = sub.add_parser("tp")
     t.add_argument("x", type=float); t.add_argument("y", type=float); t.add_argument("z", type=float)
 
+    t.add_argument("--yaw", type=float, help="world degrees from +X toward +Y")
+    face = sub.add_parser("face", help="turn in place toward world X Y")
+    face.add_argument("x", type=float)
+    face.add_argument("y", type=float)
+
     args = ap.parse_args()
     s = build_session_from_args(args)
 
@@ -434,8 +505,14 @@ def main():
               else "hostiles remain")
     elif args.cmd == "interact":
         print(json.dumps(Session.summary(s.interact())))
-    elif args.cmd == "tp":
-        s.teleport(args.x, args.y, args.z)
+    elif args.cmd in ("tp", "face"):
+        try:
+            if args.cmd == "face":
+                s.face_toward(args.x, args.y)
+            else:
+                s.teleport(args.x, args.y, args.z, yaw_deg=args.yaw)
+        except (ValueError, RuntimeError) as exc:
+            ap.error(str(exc))
         print(json.dumps(Session.summary({"player_state": s.player()})))
 
 

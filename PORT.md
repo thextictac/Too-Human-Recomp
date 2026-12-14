@@ -35,7 +35,9 @@ intervals. A boot that starts emitting repeated PM4 ring decode errors is
 abandoned immediately and retried instead of waiting out the timeout; with the
 serialized ring-state patch in `patches/` this path should not be needed
 (40/40 clean first-attempt boots in testing). Set `RETRY_ATTEMPTS` or
-`TOOHUMAN_BOOT_TIMEOUT` to adjust those limits.
+`TOOHUMAN_BOOT_TIMEOUT` to adjust those limits. On a heavily loaded host,
+`TOOHUMAN_MIN_SWAPS` lowers the swaps-per-report floor required by the boot
+verifier (default 10, unchanged).
 `./run_game.sh` runs a single attempt. An optional duration, such as
 `./run_game_reliable.sh 600`, starts counting after the boot check passes.
 
@@ -223,9 +225,12 @@ the completed route. These checks do not start the game or Xvfb.
 ## Known issues
 
 - **Checkpoint writes vary by transition.** Several Hall of Heroes rooms
-  autosave. The earlier Chapter 2 cinematics left the prior checkpoint on
-  disk. Use the pause ring's SAVE GAME after gaining control in a new chapter,
-  then confirm the destination by reloading.
+  autosave, and interactive Chapter 2 Aesir Airport now saves
+  `w00_05_AesirAirport_pers` and cold-reloads in place (Session 81). The
+  earlier Chapter 2 cinematics left the prior checkpoint on disk. Use the pause
+  ring's SAVE GAME after gaining control in a new chapter, then confirm the
+  destination by reloading; an interactive Ice Forest save/reload is still
+  pending (AN-7).
 - **Some guest calls surface as `port-discovery` log entries.** The December 10
   campaign run recorded four; see [Known issues](docs/KNOWN-ISSUES.md#4-guest-dispatch-watch-list)
   for their locations and validation status.
@@ -246,7 +251,9 @@ Build the patched SDK and stage it with
 [tools/playtest.py](tools/playtest.py).
 It uses Xvfb and scrot with game-only null audio. Each run gets a fresh copy of
 a campaign checkpoint and a directory for logs, screenshots, the resulting
-profile, and a replayable JSON route.
+profile, and a replayable JSON route. `TOOHUMAN_XVFB` overrides the Xvfb
+executable name (default `Xvfb`) for shared desktops where another process
+cleans up `Xvfb` by name.
 
 Pass a checkpoint name or a saved profile directory to start a session.
 
@@ -266,9 +273,12 @@ line. By default each step returns a new screenshot and the active game log.
 
 Input durations are guest controller polls. The runtime releases the pad
 before acknowledging each action. Sticks take signed 16-bit values, triggers
-take 0–255, and the runner's `BUTTONS` table lists the button names. End the
-session with EOF. After saving in-game, you can use the completed run's
-`profile/` directory as the next session's starting point.
+take 0–255, and the runner's `BUTTONS` table lists the button names. Input
+steps default to a `max(20, polls/15)` second timeout; on a slow or loaded host
+keep bursts short so a long `polls=70` step does not time out and close the
+session (see `docs/KNOWN-ISSUES.md` §6). End the session with EOF. After saving
+in-game, you can use the completed run's `profile/` directory as the next
+session's starting point.
 
 Run the recorded route from a fresh copy of its starting profile.
 
@@ -296,6 +306,25 @@ labeled steps, explicit observations, assertions, saves, reported action or
 navigation failures, and changes in status, checkpoint map, or flags. Visual
 goals still capture every step. Send `{"observe":true}` or use the FIFO
 autopilot client's `shot --fresh` command to inspect the current screen.
+
+### World facing in development sessions
+
+With telemetry enabled, `player-state.json` reports actual pawn `yaw_deg`
+from +X toward +Y. West is 180°. For a session with a FIFO at
+`$BASE/stdin`, use the autopilot from the repository root.
+
+```sh
+python3 tools/playtest_autopilot.py --base "$BASE" state
+python3 tools/playtest_autopilot.py --base "$BASE" face 5650 6250
+```
+
+`face X Y` turns toward a world point without probing either stick.
+`tp X Y Z --yaw DEGREES` also requests a turn. Both require two fresh
+headings within one degree and fail if the turn is interrupted or times
+out. Check the reported position separately for collision or drift.
+The original three-coordinate teleport still works. Teleports and turns
+use a development file outside the recorded controller route. Replays
+need to repeat those commands separately.
 
 ### Built-in playtest actions
 

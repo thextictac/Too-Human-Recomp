@@ -255,6 +255,10 @@ end = 0x8256F1A0
 end = 0x8260F6B0
 [entrypoint.functions."0x826158B0"]
 end = 0x826158C0
+# Secondary vtable 821E9A8C slot +28, observed during the third well fight.
+# Adjust r3 by -8 and tail-call 825D8680.
+[entrypoint.functions."0x826158C0"]
+end = 0x826158C8
 [entrypoint.functions."0x82644CD8"]
 end = 0x82644CE8
 [entrypoint.functions."0x826501D8"]
@@ -290,6 +294,16 @@ end = 0x823E3760
 end = 0x823E4E84
 [entrypoint.functions."0x823E6978"]
 end = 0x823E6980
+
+# Virtual-base adjustor thunks called by retail vtables at GRNDL-1 spawn
+# (unregistered-call traps at 0x823E3CD8 and 0x823E1B18; DEVLOG Session 79).
+# Both are 12 bytes: lwz r11,-4(r3); subf r3,r11,r3; b <target>. They sit in
+# gaps between generated thunks. Register only these exact 12-byte ranges
+# (not a broad range - a 0x823E3CD8-0x823E3F30 range stalled the binary, Session 28).
+[entrypoint.functions."0x823E3CD8"]
+end = 0x823E3CE4
+[entrypoint.functions."0x823E1B18"]
+end = 0x823E1B24
 
 # 0x8249CBA0 is the pause-ring EQUIPMENT "Equip" dispatch thunk (vtable slot
 # +0x49C): lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr, 16 bytes, end

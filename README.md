@@ -19,8 +19,10 @@ This is a **static recompilation** of the original game, not an emulator and not
 
 ## Current status
 
-**In development. The current campaign run reached the third Cyberspace well
-in Hall of Heroes. An earlier run reached the Chapter 2 cinematics.**
+**In development. The current campaign run defeated GRNDL-1 and reached
+interactive Chapter 2 gameplay in Aesir Airport, where equipment changes and
+skill allocation persist across save/reload. The Aesir hub and Ice Forest
+remain to be verified.**
 
 | Component | Status |
 | --- | --- |
@@ -30,7 +32,7 @@ in Hall of Heroes. An earlier run reached the Chapter 2 cinematics.**
 | Intro / attract video | Working |
 | Start screen | Working |
 | Character creation | Creates and reloads a local save |
-| Campaign | Hall of Heroes playable through the third Cyberspace well. GRNDL-1 and reload into Chapter 2 gameplay await verification. |
+| Campaign | Hall of Heroes playable through GRNDL-1; Chapter 2 Aesir Airport interactive, with pause ring, equipment and skill allocation verified across reload. Aesir hub and Ice Forest save/reload await verification. |
 | Character rendering | Working, including story cinematic close-ups |
 | Environment rendering | Working through the tested Chapter 1 zones |
 | Performance | 60+ fps at 2x internal resolution on the development machine |
@@ -38,10 +40,11 @@ in Hall of Heroes. An earlier run reached the Chapter 2 cinematics.**
 | Windows and other platforms | Untested |
 
 The Linux build plays the intro, opens the main menu, creates persistent
-characters, and resumes manual saves and several Hall of Heroes autosaves.
-The earlier Chapter 2 cinematic sequence kept the previous checkpoint on
-disk. The next campaign test will verify a save after gaining control in
-Ice Forest. See [PORT.md](PORT.md) for known gaps and
+characters, and resumes manual saves and autosaves through Hall of Heroes and
+into Chapter 2. After GRNDL-1, the Chapter 2 Aesir Airport save writes and
+cold-reloads in place (`w00_05_AesirAirport_pers`). The next campaign test is
+the Aesir hub alignment choice and an interactive Ice Forest save/reload. See
+[PORT.md](PORT.md) for known gaps and
 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the verification backlog.
 
 ## Building from source

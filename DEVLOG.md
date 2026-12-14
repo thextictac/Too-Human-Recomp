@@ -3341,3 +3341,269 @@ one skill point survived a cold restart. The rebuilt port completed 298
 steps without guest faults or unresolved calls. All five offline tests
 passed. See [campaign1 verification](docs/KNOWN-ISSUES.md#campaign1-verification-december-12)
 for remaining script errors, coverage limits and replay details.
+
+## Session 78 — 2026-12-13 (well #3 boulder push: real Push VFX, boulder moved; state preserved, game closed)
+
+Fresh run on the `port/out/campaign1-20261212` build (profile
+`~/.local/share/kilo/toohuman-campaign1-20261212-102810/final`). Re-entered
+the w01_09 well #3 glade (areaC) from the well room and worked the
+boulder→wooden-gate puzzle.
+
+- **RT pose clarified.** The "arm thrust out" pose seen earlier when holding
+  RT is the **gun-aim** pose, not the Norn Push. The real push dislodges
+  objects and plays a **green-ribbon shockwave VFX**. This is why many prior
+  RT attempts appeared to "push" yet moved nothing. The push only has an
+  effect when the pawn is positioned/facing correctly; a plain RT tap while
+  idle does not roll the boulder.
+- **Push plate located.** The `0x6691420f stride=356` well-pad rec6
+  `P=(6134.1,6268.7,4946.1)` renders as the visible **concentric-ring disc
+  with blue flame wisps** on flat ground; the pawn can stand on it. This is
+  the "glowing stone circle" analogue for this glade.
+- **Boulder moved.** The cracked, cyan-glowing boulder perched on a ring of
+  flat cut slabs at ~`(5650,6250)` was displaced by a westward-facing push
+  fired from near the plate (green VFX). Verified by walking a straight line
+  through `(5650,6250)` afterward with no collision. Its post-push position
+  was not re-located reliably.
+- **No objective flag changed** (still the same 12 flags; no new boulder/gate
+  flag). The wooden dead-tree gate (~WNW, see trigger below) and the ornate
+  carved gate by the plate were not confirmed opened/smashed.
+- **RE pointers for the retry.** Trigger volumes `0x63df772e stride=276` at
+  `z≈4909.1` include centres `(4813,6328.2)`, `(6018.7,7876.9)`,
+  `(4358.7,7876.9)`, `(6473,6328.2)` etc.; `(4813,6328.2)` sits WNW of the
+  boulder and matches the dead-tree wooden gate, i.e. the boulder is meant to
+  be rolled **west** into it. A plain round boulder also sits near the
+  concentric plate (~`5850,6570`); whether it or the cracked rock is the true
+  target is unresolved.
+- **Harness limitation (cost real time).** `_axis_basis()` performs a 4-way
+  ±S differential probe; on restricted ground (on the plate disc, or pressed
+  against the boulder/slabs) the probes barely move the pawn, so the returned
+  basis is tiny/noisy and `_solve`/`go_to`/manual walkers **drift and
+  oscillate**. `teleport()` does not set facing, and the right stick is inert
+  in cyberspace (no camera control), so "stand centred on the plate, face the
+  boulder, clean RT" is hard to execute. A future fix is a non-probing facing
+  method (e.g. read the pawn's yaw from telemetry) so the push can be aimed
+  deterministically.
+- **Final state:** pawn `(4832.0,6170.2,4773.8)`, map `w01_09_c3wellroom_pers`,
+  health 1003, 12 game flags (`…HOH_WELL_1`, `…HOH_WELL_3`,
+  `…PUSH_POWER_ACTIVE`, the RM04 set, etc.). In-cyberspace menu **Save Game is
+  unavailable**, so the run was preserved with a full profile snapshot at
+  `~/.local/share/kilo/toohuman-w01_09-boulderattempt-20261213` (resume doc in
+  its `RESUME.md`). The background playtest/emulator process was stopped; no
+  game processes remain.
+
+**Next (on resume):** from the snapshot, find the displaced boulder in the
+basin, get east of it, and push **west** toward the `(4813,6328)` trigger /
+dead-tree gate until the flag changes and the wooden gate opens; then check
+the ornate `face` gate and leave cyberspace via the "walk into the light"
+lane. Consider adding pawn-yaw telemetry to make push-aiming deterministic.
+
+## Third well solved on a copied profile — 2026-12-13
+
+Session 78's snapshot resumed at the w01_09 room entrance, before the
+encounter. I used the playtest health lock and walked in. A second wave
+appeared on the approach. After clearing the room, I walked up the stairs
+and pressed A at (-12716,14408) with the interaction prompt visible.
+Jumping directly ahead in an earlier run left the prompt missing.
+
+In Cyberspace I used the development teleport to (6134.1,6268.7,4946.1).
+The pawn settled at Z 4806.424. I set the pawn rotation copies at +294
+and +2A0 to target 182.2° and read 182.197° at +288. One RT press for
+11 polls started the rolling rock and face-door cutscene. The object
+at the original disc coordinates (vtable 822242E0) moved to approximately
+(4166,9405,3988). The game still showed 12 flags. There was no need to
+chase the rock or make a second push.
+
+I returned to (472,2444,4595) with the development teleport and pressed
+A to exit. I repositioned in front of the lit door at (-15210,15800,-4860)
+and walked through to Y 17237. The checkpoint changed to
+`w01_10_SarcophagusEndRoom_pers`. The 205-step run had zero guest faults
+and zero unresolved calls. Save Game wrote the campaign container.
+
+The autopilot now supports [world facing](PORT.md#world-facing-in-development-sessions).
+The solve used a debugger to test the two rotation fields before both
+were wired into the native command. No flags or gate state were edited.
+
+Both save containers passed check_save. A cold reload of another copy
+started at (-15164,17174,-4881) in w01_10 with GAME_F_HOH_WELL_3 intact.
+Use `~/.local/share/kilo/toohuman-w01_10-sarcophagus-20261213/final`.
+Its sibling RESUME.md has the session command and evidence. The rebuilt
+autopilot reached 182.214° in place and 90° via tp --yaw on the reload.
+
+The earlier run that skipped part of the encounter logged four unresolved
+calls. One target was a retail secondary-interface thunk at 826158C0.
+I added its eight-byte range to the manifest after the live test.
+Regeneration and a synthetic type query verified the receiver adjustment.
+The other three targets looked like invalid pointers and remain unresolved.
+The final build in `port/out/well-facing-20261213` passed all eight offline
+tests. The extra thunk has only been tested offline.
+
+## Session 79 — 2026-12-14 (w01_10 tram → GRNDL-1 arena reached; boss is inert)
+
+Resumed the `w01_10_SarcophagusEndRoom_pers` checkpoint at
+`(-15164,17174,-4881)`. Cleared the mech group at the base of the brick
+staircase (reached LVL 9) and worked out the navigation model that had blocked
+earlier sessions: **`face` sets pawn yaw but not the camera; a `recenter` (LT)
+snaps the camera behind the pawn, after which `ly+` walks straight in the faced
+direction.** `go_to` thrashes badly in the z≈-5021 pit/crystal channel and the
+tram dock, so straight `face`+`recenter`+forward bursts (and jump-walk,
+`buttons=["a"]` with varied sticks) are the reliable primitives there.
+
+Walked the brick staircase on the north side of the pit up to the tram deck
+(z rises -5021→-4660→-4370; the deck holds at z≈-4365). The tram platform was
+boarded incidentally (a `go_to` thrash stepped us onto the moving rail at
+y≈33967) and carried the pawn north `y 33967→46436`, through the boss door, into
+**`w01_11_HOHBossFight_pers`** — the first time the port has reached GRNDL-1.
+The documented switch/ride points are still the switches ~`(-15183,23231)` /
+`(-14906,24426)`, door `(-15254,42795)`, entry band ~`(-15255,46497)`; we did
+not clearly "push a switch" (the platform patrols and can be boarded), but the
+heads-up health bar shows the encounter engages regardless.
+
+The autosave wrote `w01_11_HOHBossFight_pers` at the entry band. A clean cold
+reload from that save (profile snapshot
+`~/.local/share/kilo/toohuman-w01_11-grndl-20261214`) spawned at
+`(-15264,46509,-5236)`; walking north through the big arch reaches a large
+**circular arena** whose far end holds the dormant brass construct, **GRNDL-1**.
+Approaching it raises the green boss health bar and reticle (`frame-0010`).
+
+**Blocker — the boss is inert.** Over sustained melee (`ry` flicks), gun, and
+`Y`/`LB`/`RB`/`LT+RT` attempts the boss bar never left full (~667 px measured
+from the bottom bar), `damage_events` stayed 0 (it never grabs/attacks), and its
+body traps the pawn at `(-15219,50680,-5195)` (only vertical jump-walk escapes).
+Exactly two `port-discovery` unregistered calls appear as the arena loads:
+`0x823E3CD8` and `0x823E1B18` (shared `r3_vptr=0x820E63F0`, slot
+`+0x49C→0x82509658`). The multi-hour `w01_10` run logged none, isolating them to
+the boss spawn. This is the primary lead: the boss init calls unimplemented
+guest methods, which no-op, leaving it dormant. Full repro + register context in
+`docs/KNOWN-ISSUES.md` (AN-8, §4).
+
+Evidence: `/tmp/kilo/campaign5/run/frame-0008.png` (arena/dormant boss),
+`frame-0010.png` (engaged, full bar), `frame-0026.png` (still full after all
+attacks). Engaged-state snapshot:
+`~/.local/share/kilo/toohuman-w01_11-grndl-fight-20261214`.
+
+**Next:** disassemble the retail bodies of `sub_823E3CB8` and `sub_823E1B08`.
+The two missed calls are *interior* offsets (`0x823E3CD8 = sub_823E3CB8+0x20`,
+`0x823E1B18 = sub_823E1B08+0x10`), so a computed branch is resolving
+mid-function. Do **not** simply re-add `0x823E3CD8–0x823E3F30` to the manifest:
+Session 28 tried that community fix and the binary stalled before VdSwap / hit
+CP packet overflow, so it was reverted. Find the true branch target and replay
+from the snapshot to see GRNDL activate and take damage. The pause radial
+selection is still broken, so the LVL 9 skill points cannot be spent yet.
+
+## Session 80 — 2026-12-14 (GRNDL-1 soft-lock fixed: two virtual-base adjustor thunks registered; boss defeated; Chapter 2 Aesir reached)
+
+**Symptom.** The `w01_11_HOHBossFight` arena loaded with 2 unregistered guest
+calls, `0x823E3CD8` and `0x823E1B18`, and GRNDL-1 stayed inert and invulnerable
+(AN-8).
+
+**Root cause.** Both addresses sit in gaps between already-generated adjustor
+thunks. An isolated codegen probe (a copy of `port/toohuman_manifest.toml` with
+a temp out dir, without touching the real manifest or build) decoded both as
+12-byte virtual-base adjustor thunks:
+
+- `0x823E3CD8`: `lwz r11,-4(r3); subf r3,r11,r3; b 0x824D5B40`
+- `0x823E1B18`: `lwz r11,-4(r3); subf r3,r11,r3; b 0x824D5BB0`
+
+Both tail targets (`sub_824D5B40`, `sub_824D5BB0`) were already generated
+functions. The original 8-byte decode (`end=start+8`) cut off the tail branch;
+codegen truncates at the `b`.
+
+**Fix.** Added ONLY the two exact 12-byte entries to
+`port/toohuman_manifest.toml` under the receiver-adjusting-thunks section:
+
+- `[entrypoint.functions."0x823E3CD8"]` with end `0x823E3CE4`
+- `[entrypoint.functions."0x823E1B18"]` with end `0x823E1B24`
+
+The Session 28 broad range `0x823E3CD8–0x823E3F30` had stalled the binary;
+these minimal 12-byte entries do not. Regenerated codegen and rebuilt
+`toohuman`. The build trap re-confirmed: run `tools/install_runtime.sh`
+(installs patched runtime sha `19a7e966…`) before rebuilding `toohuman`,
+otherwise the build links against the stale Dec 8 SDK runtime.
+
+New play build: `port/out/grndl-fix-20261214` (with `SHA256SUMS`):
+`toohuman` sha256
+`c6499e92d10095217b8b3ef83a164b94bf28dd45c70006b85f389d7f5a210e78`,
+`librexruntime.so` `19a7e966c160fd96dfa39dca4b821148e2b7965b324812ddb6da58d10d98009c`,
+`librexgpu-xenos.so` `77776ceb713e66efa4024a12e1c80d67f49b1191dbc42616040efed022d45180`.
+
+**Evidence / verification.** Loaded the `w01_11` fight snapshot in an
+interactive playtest session (`--telemetry --lock-health`). Zero
+`port-discovery`/`port-equip` lines and zero guest faults for the whole run.
+GRNDL-1 now activates: it attacks the player (player `damage_events` climbed
+26 → 8544, health lock kept HP at 1021) and appears in telemetry as actor vt
+`0x821aa368` with max HP 23934. Defeated it with a melee + `rt` gun loop; boss
+HP tracked 23314/23934 → 0.
+
+On kill the flags set were `GAME_F_GRENDEL_KILLED`, `GAME_F_LEAVING_W01`, then
+`GAME_F_HALL_OF_HEROES_DONE`, `GAME_F_W00_AIRPORT_DROPSHIP_ARRIVING`; checkpoint
+flag `CHK_HALL_OF_HEROS_3`. The game autosaved at the transition
+(`savegame.txt` 8192 B, only 74 bytes differ from the pre-kill save; sha256
+`1ea15999c60c5f4a27c4e5a3b2d024114f00aedbdf7933436718540713f08f22`; map string
+still `w01_11_HOHBossFight_pers`). Durable snapshot:
+`~/.local/share/kilo/toohuman-ch2-aesir-20261214`. Reload from that snapshot
+resumes in the Chapter 2 Aesir arrival cinematic (Aesir landing pad coords
+around `(-1304, 26750, -134377)`), so the post-boss transition loads cleanly
+with 0 faults/unregistered calls. Evidence frames/logs:
+`/tmp/kilo/campaign6/run/frame-0104.png` (GRNDL active),
+`/tmp/kilo/campaign6/run/frame-0524.png` (post-kill Aesir),
+`/tmp/kilo/campaign6/run/logs/launch-3hm5m5hk/toohuman.log`.
+
+**Prevention / tooling note.** Under heavy unrelated host load (load avg ~40 on
+16 cores) the guest swap rate fell to 2–20 swaps/2s, and `tools/launch.py`'s
+boot verifier (5 consecutive VdSwap reports with ≥10 swaps) timed out. Added an
+env override in `tools/launch.py`: `TOOHUMAN_MIN_SWAPS` (default 10, unchanged).
+Also made a local copy of the Aesir snapshot with `resolution_scale = 1` (the
+original snapshot remains 2x) to speed the slow cutscene; the Aesir arrival
+cinematic is long (~25 min at the reduced frame rate).
+
+## Session 81 — 2026-12-14 (Chapter 2 Aesir Airport: RPG persistence verified, level layout mapped; repeated exits traced to playtest step timeout)
+
+**Chapter 2 interactive + RPG check.** Resumed the Chapter 2 Aesir snapshot
+(1× `resolution_scale` copy for speed) through the long Aesir arrival
+cinematic into interactive `w00_05_AesirAirport_pers`. The pause ring works
+there: EQUIPMENT equipped `LVL 8 Strong Long Staff of Ensnaring` and SKILLS
+allocated Bio Engineer points (`Idunn's Touch` 8/8, `Warrior of the Battle-Oar`
+4/10, `Warrior of Tyr's Way` 3/10; 6 points left; achievement `First Step
+toward Destiny` 5G). Player level 9. Manual save wrote
+`TH1_SaveGame0/savegame.txt` sha256
+`f1c758e39163aafb2243b61fb45551a2ac07e778c75ffb57d32f20dbec62ed09`; a cold
+reload spawned at `(-1296.986, 27310.652, -88545.336)` playing with the
+equipment/skills intact. Durable snapshot:
+`~/.local/share/kilo/toohuman-ch2-skilled-20261214`.
+
+**Aesir Airport layout (for the central-hall route).** Spawn is on the upper
+walkway at `z≈-88545`; the circular glowing landing pad is at `z≈-88600`. The
+raised parapet/rim (`z≈-88570…-88521`, e.g. `(-2050,26800)`) is decorative and
+dead-ends. The narrow strip with green glass panels / “001” kiosk at
+`z≈-88545` is separated from the patterned floor by a wall at `x≈-2940` for
+`y≈27370–27690`. The lower plaza is at `z≈-88677.7` around `(-1300, 26440)`;
+continue south to the terrace at `(-1315, 25733, -88678)` and steps south
+(`z≈-88727`, around `(-1298, 25123)`). The **wide ramp on that lower terrace
+is the intended route up into the central hall** (not yet walked). Key
+screenshots: `/tmp/kilo/campaign7/run/frame-1503.png` and `frame-1524.png`
+(terrace + ramp up-left to white building doors), plus
+`frame-0833/0837/0951/1117/1324.png`. A blue item obelisk and a directory
+orb/terminal are visible in the plaza/terrace area. Walkthrough reference:
+`docs/reference/too-human-walkthrough-retro-game.md` lines ~365–440.
+
+**Repeated exits root-caused (tooling, not a game bug).** Several sessions
+ended with “Window closing, shutting down…”. Corrected the earlier
+external-Xvfb-kill hypothesis: `tools/playtest.py` input steps default to
+timeout `max(20, polls/15)` seconds. With unrelated host load around 20–40 and
+swap full, the guest dropped to ~2.5–10 fps; `Session.go_to` bursts up to
+`polls=70` (campaign7 was pending 54 polls, campaign8/9 70 polls) exceeded the
+20 s step timeout, so the runner aborted the session and closed the game
+gracefully. No game crash or guest fault was involved. Pending fix before the
+next long navigation run: add an explicit `timeout` field to input steps in
+`Session.move`/scripts and cap bursts at ≤12–20 polls; `go_to` also overshoots
+on ramps (campaign9 jumped `y=27311 → 23613, z=-88882`). All `campaign7/8/9`
+sessions were closed and verified gone (no `toohuman`, `playtest.py`,
+`launch.py`, or `Xvfb` processes remain). Evidence log:
+`/tmp/kilo/campaign9/run/logs/launch-3cl0sn3n/toohuman.log`.
+
+**Tooling docs/fixes.** Added `TOOHUMAN_XVFB` override in `tools/playtest.py`
+(default `Xvfb`) for a uniquely named Xvfb binary on shared desktops (local
+copy `/tmp/kilo/xvfb_th`); `tools/launch.py`'s `TOOHUMAN_MIN_SWAPS` override
+from Session 80 is now documented in `PORT.md`. Updated `README.md`,
+`PORT.md`, `docs/KNOWN-ISSUES.md`, and `docs/DEEPSEEK-HANDOFF.md` to the
+current Chapter 2 resume point.

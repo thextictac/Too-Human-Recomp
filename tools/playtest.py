@@ -197,8 +197,11 @@ class Playtest:
         try:
             try:
                 with (self.output / "xvfb.log").open("wb") as log:
+                    # Allow a unique Xvfb binary name on shared desktops where
+                    # other processes clean up Xvfb by name. Default unchanged.
+                    xvfb = os.environ.get("TOOHUMAN_XVFB", "Xvfb")
                     self.display = subprocess.Popen(
-                        ["Xvfb", "-displayfd", str(write_fd), "-screen", "0", "1280x720x24",
+                        [xvfb, "-displayfd", str(write_fd), "-screen", "0", "1280x720x24",
                          "-nolisten", "tcp", "-noreset"],
                         stdout=log, stderr=subprocess.STDOUT, pass_fds=(write_fd,),
                     )

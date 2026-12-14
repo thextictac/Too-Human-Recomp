@@ -24,6 +24,11 @@ Most "game bugs" are therefore either (a) **unimplemented guest functions**
 - **Manual save** via pause ring (SAVE GAME → confirm) writes `TH1_SaveGame0`;
   reload across cold starts reproduces the checkpoint (`PORT.md` "Unattended
   playtests", `tools/playtest_actions.py`).
+- **Chapter 2 Aesir Airport** (`w00_05_AesirAirport_pers`) reached interactively
+  after GRNDL-1. The pause ring opens there; EQUIPMENT change (`Strong Long
+  Staff of Ensnaring`) and Bio Engineer skill allocation persisted across
+  manual save and cold reload (Session 81; snapshot
+  `~/.local/share/kilo/toohuman-ch2-skilled-20261214`).
 - Movement, camera, melee (right-stick), gun (`rt`), dodge; zone transitions.
 - **EQUIPMENT → WEAPONS screen renders**: character model, weapon-category tabs
   (LT…RT), tutorial popup, and legend `Y Preview · A Equip · X Insert ·
@@ -59,7 +64,8 @@ screenshot + save-file diff.
 | AN-4 | Cyberspace well trigger finicky | Walk onto the pad while tapping A; area must be enemy-clear. | high | `RESOLVED` |
 | AN-5 | `w01_07`→`w01_08` lift needs standing at the lip | Stand on the lip so the lift carries the player into the next map. | high | `RESOLVED` |
 | AN-6 | Save in Cyberspace | December 12 manual save resumed at the well-room entrance. The live third-well flag was absent after Continue. | Re-enter the well after reload. | med | `CONFIRMED` |
-| AN-7 | Chapter 2 checkpoint write | The earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk. Several later Hall of Heroes room transitions did autosave. Check the write after reaching interactive Ice Forest. | high | `VERIFY` |
+| AN-7 | Chapter 2 checkpoint write | The earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk. Several later Hall of Heroes room transitions did autosave. Interactive Aesir Airport now writes `w00_05_AesirAirport_pers` and cold-reloads in place (Session 81). Check the write after reaching interactive Ice Forest. | high | `VERIFY` |
+| AN-8 | **GRNDL-1 boss inert + invulnerable (FIXED)** (`w01_11_HOHBossFight`, first reach 2026-12-14) | Was: approaching the brass construct started the encounter but it never attacked (`damage_events` 0), took no damage, and its body wedged the player (`(-15219,50680,-5195)`); arena load logged 2 `port-discovery` unregistered calls, `0x823E3CD8` and `0x823E1B18`. Root cause: both were unregistered 12-byte virtual-base adjustor thunks (`lwz r11,-4(r3); subf r3,r11,r3; b …`) in gaps between existing thunks; their tail targets `sub_824D5B40` and `sub_824D5BB0` already existed. Fix: added only the two exact 12-byte entries to `port/toohuman_manifest.toml` (`end = 0x823E3CE4` and `0x823E1B24`), regenerated codegen, and rebuilt in `port/out/grndl-fix-20261214` after `tools/install_runtime.sh` (runtime sha `19a7e966…`). Verified: zero `port-discovery`/`port-equip` lines and zero guest faults; GRNDL-1 attacks (`damage_events` 26→8544) and was killed (HP 23314/23934→0); kill set `GAME_F_GRENDEL_KILLED`, `GAME_F_LEAVING_W01`, `GAME_F_HALL_OF_HEROES_DONE`, `GAME_F_W00_AIRPORT_DROPSHIP_ARRIVING`, checkpoint `CHK_HALL_OF_HEROS_3`; autosave reload resumes in the Chapter 2 Aesir arrival cinematic with zero faults. Evidence: `/tmp/kilo/campaign6/run/frame-0104.png`, `frame-0524.png`, `logs/launch-3hm5m5hk/toohuman.log`; snapshot `~/.local/share/kilo/toohuman-ch2-aesir-20261214`. | high | `RESOLVED` |
 
 ## 4. Guest dispatch watch list
 
@@ -95,6 +101,50 @@ guest access violations and zero missed dispatches. The replay needed the
 position hook to reach the original upper landing. None of the four traced
 callbacks executed, so their campaign behavior still needs a targeted replay.
 Evidence is in `/tmp/toohuman-thunk-replay-65gdnzck/run/`.
+
+**GRNDL-1 boss (w01_11) — FIXED 2026-12-14 (first reached 2026-12-14).** These
+two unregistered calls fired only when the `w01_11_HOHBossFight` arena/boss
+loaded (campaign4's whole `w01_10` tram run had none). They coincided with the
+boss staying dormant (see AN-8); both are now registered and the boss fight and
+post-boss transition are verified clean.
+
+| Address | Register context (from log) | Where observed |
+|---------|-----------------------------|----------------|
+| `0x823E3CD8` | `guest_lr=0x829E37AC guest_sp=0x7024FCB0 r3=0x43E61B08 r4=0xD657488B r5=0x00000004 r12=0x829E36EC r3_vptr=0x820E63F0 vptr_slot_49c=0x82509658` | `w01_11_HOHBossFight`, arena load 2026-12-14 02:57:37 |
+| `0x823E1B18` | `guest_lr=0x829E3BC8 guest_sp=0x7024FD30 r3=0x43E61B08 r4=0xD657488B r5=0x00000004 r12=0x829E3B84 r3_vptr=0x820E63F0 vptr_slot_49c=0x82509658` | same instant, same object (`r3_vptr 0x820E63F0`) |
+
+Both calls share receiver vtable `0x820E63F0` and slot `+0x49C → 0x82509658`, so
+they are two methods of the same object (likely the boss/its controller).
+
+**Root cause and minimal fix.** An isolated codegen probe (copy of
+`port/toohuman_manifest.toml` with a temp out dir, without touching the real
+manifest or build) decoded both as 12-byte virtual-base adjustor thunks in gaps
+between existing thunks: `lwz r11,-4(r3); subf r3,r11,r3; b 0x824D5B40` at
+`0x823E3CD8`, and `lwz r11,-4(r3); subf r3,r11,r3; b 0x824D5BB0` at
+`0x823E1B18`. Both tail targets (`sub_824D5B40`, `sub_824D5BB0`) were already
+generated functions. The original 8-byte decode (`end=start+8`) truncated at
+the tail branch; codegen truncates at the `b`. Added ONLY the two exact 12-byte
+entries to `port/toohuman_manifest.toml` under the receiver-adjusting-thunks
+section (`end = 0x823E3CE4` for `0x823E3CD8`; `end = 0x823E1B24` for
+`0x823E1B18`), then regenerated codegen and rebuilt `toohuman` after
+`tools/install_runtime.sh` (runtime sha `19a7e966…`; new play build
+`port/out/grndl-fix-20261214`).
+
+**Historical warning.** Session 28 tried the community suggestion (rexglue-sdk
+issue #551) of adding broad `0x823E3CD8–0x823E3F30` jump-table entries; codegen
+succeeded but the binary then **stalled before VdSwap and hit CP packet
+overflow**, so it was reverted. The minimal 12-byte entries do not stall.
+
+**Verified.** Interactive playtest from the fight snapshot (`--telemetry
+--lock-health`) logged zero `port-discovery`/`port-equip` lines and zero guest
+faults. GRNDL-1 attacks (`damage_events` 26→8544, health lock at 1021, actor vt
+`0x821aa368`, max HP 23934) and was defeated (HP 23314→0). Kill set
+`GAME_F_GRENDEL_KILLED`, `GAME_F_LEAVING_W01`, `GAME_F_HALL_OF_HEROES_DONE`,
+`GAME_F_W00_AIRPORT_DROPSHIP_ARRIVING`, checkpoint `CHK_HALL_OF_HEROS_3`; the
+autosave reloaded into the Chapter 2 Aesir arrival cinematic with zero
+faults/unregistered calls. Evidence: `/tmp/kilo/campaign6/run/frame-0104.png`,
+`frame-0524.png`, `logs/launch-3hm5m5hk/toohuman.log`; snapshot
+`~/.local/share/kilo/toohuman-ch2-aesir-20261214`.
 
 The addresses below are unconfirmed candidates. Watch the active log when
 opening SKILLS or STATS and when equipping or changing items.
@@ -135,6 +185,13 @@ STATS — use `observe` screenshots plus a post-run `grep port-discovery`.
   (presentation watchdog), `guest_faults>0`, PM4 indirect failures ≥3.
 - **FIXED:** the runtime patch logged `swap_count` for *both* format args, so the
   "(total …)" number was wrong. Now logs only the per-window count.
+- **Tooling timeout under host load (not a game bug), Session 81:** repeated
+  "Window closing, shutting down…" exits were caused by `tools/playtest.py`
+  input steps timing out at `max(20, polls/15)` seconds. At ~2.5–10 fps under
+  unrelated host load (~20–40 load, full swap), 54–70-poll autopilot bursts
+  exceeded 20 s and the runner aborted and closed the game gracefully. No
+  guest fault occurred. Pending fix: explicit per-step timeouts and shorter
+  bursts.
 
 ## 7. Save format reference (for tooling / diffs)
 
@@ -156,7 +213,9 @@ Big-endian `TH1` container in `.../4D5307DE/00000001/TH1_SaveGame*/savegame.txt`
 - These are **file** offsets, not in-memory pawn offsets. In-memory character
   object is at `pawn+0x17D0`; map `+0x48`, story flags `+0x210`, checkpoint flags
   `+0x248`.
-- Both manual and automatic writes have been observed. See AN-7 for the pending Chapter 2 check.
+- Both manual and automatic writes have been observed, including the
+  interactive Aesir Airport save/reload. See AN-7 for the pending Ice Forest
+  check.
 
 ## 8. Verification recipes (harness JSONL)
 
@@ -211,16 +270,21 @@ Then attack a known enemy before/after equipping and diff `actors[].hp` in the
   in-memory offsets are confirmed (the file offsets in §7 are not the same).
 - Add pixel/OCR screen detectors for EQUIPMENT/SKILLS/STATS and a
   `menu_open(screen)` harness action, so these can be regression-tested.
+- Give `playtest_autopilot.Session.move`/`go_to` an explicit per-step
+  `timeout` and cap long input bursts (e.g. ≤12–20 polls). On a loaded host the
+  runner's default timeout can abort a 54–70-poll burst and close the session
+  gracefully (Session 81).
 
 ## 10. Priority order
 
-1. RPG-1/RPG-2 (does the item list fill and does Equip change damage?) — core loop.
-2. RPG-3/RPG-7 (spend a skill point; does equip/skill survive save→reload?).
-3. AN-2 (blue mech) and AN-1 (goblin pile) with the new damage/AI telemetry.
-4. RPG-6/RPG-8 (loot/insert/salvage/armor/rune slots), then RPG-4/5.
-5. HOLE watch on every new screen; register any `port-discovery` hits.
-6. Continue Chapter 1 finale (Cyberspace boulder → face door → tram → GRNDL-1)
-   once the RPG systems are signed off.
+1. Fix autopilot step timeouts/cap input bursts, then walk the lower-terrace
+   ramp into the Aesir central hall; verify the alignment choice, lab, directory
+   orb and hub destinations, and an interactive Ice Forest save/reload (AN-7).
+2. Complete RPG-2 (equipment damage delta), RPG-4/5 (STATS, ADV.COMBAT) and
+   RPG-6/RPG-8 (loot/insert/salvage/armor/rune/ability slots).
+3. AN-2 (blue mech) and AN-1 (goblin pile) with the damage/AI telemetry.
+4. HOLE watch on every new screen; register any `port-discovery` hits.
+5. Keep the GRNDL-1 fix and Chapter 2 save/reload path regression-free.
 
 ## Session 77 (2026-12-11) — Equip thunk found, live receiver unknown
 

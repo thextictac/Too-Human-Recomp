@@ -32,6 +32,10 @@ constexpr uint32_t kControllerPawn = 0x7b0;
 constexpr uint32_t kBalderControllerVTable = 0x821f1e08;
 constexpr uint32_t kBalderPawnVTable = 0x821ed530;
 constexpr uint32_t kPosition = 0x26c;
+constexpr uint32_t kYaw = 0x288;  // FRotator yaw, 65536 units per turn
+// Both rotation copies can restore the previous heading on the next update.
+constexpr uint32_t kYawCopy = 0x294;
+constexpr uint32_t kDesiredYaw = 0x2a0;
 constexpr uint32_t kHealth = 0x840;
 constexpr uint32_t kMaxHealth = 0x880;
 constexpr uint32_t kCanTakeDamage = 0x884;
@@ -222,6 +226,43 @@ std::string toohuman::ActorsJson(uint8_t* base, uint32_t engine, uint32_t player
   return out;
 }
 
+void toohuman::ApplyPoseCommand(uint8_t* base, uint32_t pawn, std::string line) {
+  for (auto& ch : line) {
+    if (ch == ',') {
+      ch = ' ';
+    }
+  }
+  std::istringstream ss(line);
+  ss >> std::ws;
+  const bool turn_only = ss.peek() == 'f';
+  float x{}, y{}, z{};
+  if (turn_only) {
+    std::string command;
+    if (!(ss >> command) || command != "face") return;
+  } else if (!(ss >> x >> y >> z) || !std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
+    return;
+  }
+  ss >> std::ws;
+  const bool set_yaw = turn_only || !ss.eof();
+  double degrees{};
+  if (set_yaw) {
+    if (!(ss >> degrees) || !std::isfinite(degrees)) return;
+    ss >> std::ws;
+    if (!ss.eof()) return;
+  }
+  if (!turn_only) {
+    REX_STORE_U32(pawn + kPosition, std::bit_cast<uint32_t>(x));
+    REX_STORE_U32(pawn + kPosition + 4, std::bit_cast<uint32_t>(y));
+    REX_STORE_U32(pawn + kPosition + 8, std::bit_cast<uint32_t>(z));
+  }
+  if (set_yaw) {
+    const auto units = std::lround(std::remainder(degrees, 360.0) * (65536.0 / 360.0));
+    const auto yaw = static_cast<uint32_t>(units) & 0xffff;
+    REX_STORE_U32(pawn + kYawCopy, yaw);
+    REX_STORE_U32(pawn + kDesiredYaw, yaw);
+  }
+}
+
 namespace {
 
 // One-shot structure dump used to locate the actor/pawn list for enemy
@@ -367,13 +408,14 @@ class PlaytestState {
       character = 0;
     }
     const auto map = CheckpointMap(base, character);
+    const auto yaw = (REX_LOAD_U32(pawn + kYaw) & 0xffff) * (360.0 / 65536);
     const auto actors = toohuman::ActorsJson(base, REX_LOAD_U32(kGameEngine), pawn);
     Publish(fmt::format("{{\"version\":1,\"sequence\":{},\"status\":\"{}\","
-                        "\"pawn\":{},\"position\":{},\"health\":{},\"max_health\":{},"
+                        "\"pawn\":{},\"position\":{},\"yaw_deg\":{},\"health\":{},\"max_health\":{},"
                         "\"damage_events\":{},\"game_flags\":{},\"checkpoint_flags\":{},"
                         "\"checkpoint_map\":{},\"health_lock_active\":{},\"actors\":{}}}\n",
                         sequence_ + 1, health <= 0 && max_health > 0 ? "dead" : "playing",
-                        pawn, position, health, max_health,
+                        pawn, position, yaw, health, max_health,
                         damage_events_, ActiveFlags(base, character, kStoryFlags, game_flags_),
                         ActiveFlags(base, character, kCheckpointFlags, checkpoint_flags_),
                         map.empty() ? "null" : fmt::format("\"{}\"", map), protected_player,
@@ -381,10 +423,8 @@ class PlaytestState {
   }
 
  private:
-  // Dev-only teleport: if <state dir>/teleport exists and its mtime changed,
-  // read "x y z" (comma or space separated) and write it straight into the
-  // pawn's world position. Used to move the player to objective coordinates
-  // in levels whose camera-relative navigation is unreliable.
+  // Development sessions only. Accept x y z [yaw_degrees] or face yaw_degrees.
+  // Parse all fields before changing either position or rotation.
   void MaybeTeleport(uint8_t* base, uint32_t pawn) {
     const auto path = output_.parent_path() / "teleport";
     std::error_code error;
@@ -401,24 +441,7 @@ class PlaytestState {
     }
     std::string line;
     std::getline(in, line);
-    for (auto& ch : line) {
-      if (ch == ',') {
-        ch = ' ';
-      }
-    }
-    std::istringstream ss(line);
-    float x = 0.0f;
-    float y = 0.0f;
-    float z = 0.0f;
-    if (!(ss >> x >> y >> z)) {
-      return;
-    }
-    if (!std::isfinite(x) || !std::isfinite(y) || !std::isfinite(z)) {
-      return;
-    }
-    REX_STORE_U32(pawn + kPosition, std::bit_cast<uint32_t>(x));
-    REX_STORE_U32(pawn + kPosition + 4, std::bit_cast<uint32_t>(y));
-    REX_STORE_U32(pawn + kPosition + 8, std::bit_cast<uint32_t>(z));
+    toohuman::ApplyPoseCommand(base, pawn, line);
     last_teleport_time_ = stamp;
     teleport_loaded_ = true;
   }

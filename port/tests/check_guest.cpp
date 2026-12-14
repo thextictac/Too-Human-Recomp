@@ -12,6 +12,7 @@ DECLARE_REX_FUNC(sub_82803CF0);
 DECLARE_REX_FUNC(sub_82803A18);
 DECLARE_REX_FUNC(sub_8249BF68);
 DECLARE_REX_FUNC(sub_824F6BC8);
+DECLARE_REX_FUNC(sub_826158C0);
 
 namespace {
 void Check(bool ok, const char* message) {
@@ -86,6 +87,20 @@ void CheckWellRoomDispatch(uint8_t* base) {
   Check(ctx.r3.u32 == 42, "well room callback result");
 }
 
+void CheckWellTypeQuery(uint8_t* base) {
+  // The secondary interface is 8 bytes into a subobject at offset 32.
+  constexpr uint32_t object = 0x18000;
+  REX_STORE_U32(0x83383240, 1);  // type descriptor already initialized
+  PPCContext ctx{};
+  ctx.r1.u64 = 0x30000;
+  ctx.r3.u64 = object + 32 + 8;
+  ctx.r4.u64 = 0x83383244;
+  ctx.lr = 0x83012340;
+  sub_826158C0(ctx, base);
+  Check(ctx.r3.u32 == object && ctx.r1.u32 == 0x30000 && ctx.lr == 0x83012340,
+        "well secondary interface receiver");
+}
+
 void CheckEquip(rex::Runtime& runtime) {
   auto* base = runtime.memory()->virtual_membase();
   constexpr uint32_t thunk = 0x8249CBA0, table = 0x8214C0D0, method = 0x826E0488;
@@ -157,6 +172,19 @@ void CheckActors(rex::memory::Memory* memory) {
   REX_STORE_U32(pawn + 0x880, 60);
   REX_STORE_U32(pawn + 0x884, 7);
   REX_STORE_U32(pawn + 0xc64, 9);
+  auto pose = [&](const char* line) { toohuman::ApplyPoseCommand(base, pawn, line); };
+  pose("1,2,3,450");
+  Check(REX_LOAD_U32(pawn + 0x26c) == 0x3f800000 && REX_LOAD_U32(pawn + 0x2a0) == 16384,
+        "position and wrapped yaw");
+  pose("face -90");
+  Check(REX_LOAD_U32(pawn + 0x26c) == 0x3f800000 &&
+        REX_LOAD_U32(pawn + 0x294) == 49152 && REX_LOAD_U32(pawn + 0x2a0) == 49152,
+        "turn in place");
+  pose("2 3 4");
+  pose("7 8 9 bad");
+  pose("7 8 9 180 extra");
+  Check(REX_LOAD_U32(pawn + 0x26c) == 0x40000000 && REX_LOAD_U32(pawn + 0x2a0) == 49152,
+        "legacy teleport and malformed commands");
   auto actors = [&] { return toohuman::ActorsJson(base, engine, pawn); };
   const auto json = actors();
   Check(json.find("\"player\":true") != std::string::npos &&
@@ -181,7 +209,7 @@ int main() {
   Check(runtime.function_dispatcher()->InitializeFunctionTable(
             REX_CODE_BASE, REX_CODE_SIZE, REX_IMAGE_BASE, REX_IMAGE_SIZE, true),
         "test dispatch table");
-  for (uint32_t addr : {0x10000u, 0x82140000u, 0x82490000u, 0x832B0000u}) {
+  for (uint32_t addr : {0x10000u, 0x82140000u, 0x82490000u, 0x832B0000u, 0x83380000u}) {
     auto* heap = memory->LookupHeap(addr);
     Check(heap && heap->AllocFixed(addr, 0x30000, heap->page_size(),
                                   kMemoryAllocationReserve | kMemoryAllocationCommit,
@@ -189,6 +217,7 @@ int main() {
   }
   CheckProtectedCalls(memory->virtual_membase());
   CheckWellRoomDispatch(memory->virtual_membase());
+  CheckWellTypeQuery(memory->virtual_membase());
   CheckEquip(runtime);
   CheckActors(memory);
   std::puts("Protected calls, inventory dispatch and actor telemetry passed");

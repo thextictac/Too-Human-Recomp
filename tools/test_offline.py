@@ -10,6 +10,37 @@ import unittest
 from unittest.mock import patch
 
 import playtest
+from playtest_autopilot import Session
+
+
+class Autopilot(unittest.TestCase):
+    def test_turn_waits_for_two_fresh_samples(self):
+        with TemporaryDirectory() as directory:
+            session = Session(directory, "", "")
+            def sample(seq, angle):
+                return dict(sequence=seq, position=[10, 5, 0], yaw_deg=angle)
+
+            readings = [sample(1, 90), sample(2, 0), sample(2, 0),
+                        sample(3, 60), sample(4, 359.9), sample(5, 0)]
+            with patch.object(session, "_pose", side_effect=readings), patch("time.sleep"):
+                self.assertEqual(session.face_toward(20, 5)["sequence"], 5)
+            self.assertEqual((Path(directory) / "teleport").read_text(), "face 0.0\n")
+
+    def test_missing_telemetry(self):
+        with TemporaryDirectory() as directory:
+            session = Session(directory, "", "")
+            with self.assertRaises(RuntimeError):
+                session.face_toward(1, 1)
+            self.assertFalse((Path(directory) / "teleport").exists())
+
+    def test_probe_drift_and_wall(self):
+        session = Session(".", "", "")
+        with patch.object(session, "pos", return_value=(0, 0)), patch.object(
+                session, "_move_position", side_effect=[
+                    (11, 1), (2, 2), (3, 13), (4, 4),
+                    (10, 0), (0, 0), (10, 0), (0, 0)]):
+            self.assertEqual(session._axis_basis(S=10), ((1, 0), (0, 1)))
+            self.assertIsNone(session._axis_basis(S=10))
 
 
 class Reports(unittest.TestCase):

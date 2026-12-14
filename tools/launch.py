@@ -20,7 +20,9 @@ FAULT = b"Unhandled guest access violation"
 PM4_INDIRECT_FAIL = b"INDIRECT RINGBUFFER: Failed to execute packet"
 PM4_TYPE0_OVERFLOW = b"ExecutePacketType0 overflow"
 BOOT_REPORTS = 5
-MIN_SWAPS = 10
+# Swaps per 2 s report needed to count as a healthy boot report. Lowerable via
+# TOOHUMAN_MIN_SWAPS on a heavily loaded host (the defaults are unchanged).
+MIN_SWAPS = int(os.environ.get("TOOHUMAN_MIN_SWAPS", "10") or 0)
 # A stalled boot decodes garbage PM4 packets in a tight loop. Healthy boots emit
 # at most one benign indirect-packet failure and no type-0 overflows. Catching
 # the signature lets the retry launcher restart in seconds instead of waiting
