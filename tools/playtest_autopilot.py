@@ -175,14 +175,20 @@ class Session:
             return len(self.flags())
 
     # ---- low-level input -------------------------------------------------
-    def move(self, lx=0, ly=0, rx=0, ry=0, lt=0, rt=0, buttons=None, polls=20):
-        step = {"polls": int(polls)}
+    def move(self, lx=0, ly=0, rx=0, ry=0, lt=0, rt=0, buttons=None, polls=20,
+             timeout=None):
+        polls = int(polls)
+        step = {"polls": polls}
         for k, v in (("lx", lx), ("ly", ly), ("rx", rx), ("ry", ry),
                      ("lt", lt), ("rt", rt)):
             if v:
                 step[k] = int(v)
         if buttons:
             step["buttons"] = buttons
+        # Always send an explicit timeout: the runner default (max(20, polls/15))
+        # closes the game when guest fps drops below ~1 poll per second. Allow
+        # room for slow hosts while still bounding a wedged controller.
+        step["timeout"] = int(timeout) if timeout is not None else int(max(25, polls / 1.5))
         return self.send(step)
 
     def _move_position(self, **input_fields):
@@ -311,7 +317,7 @@ class Session:
         return vr, vf
 
     def go_to(self, tx, ty, tol=90.0, max_cycles=40, buzz=None, verbose=True,
-              jump=False):
+              jump=False, max_polls=16):
         """Walk (camera-relative, closed loop) to world (tx,ty). Returns True on arrival.
 
         jump=True adds a jump to each drive burst so the pawn can clear
@@ -349,7 +355,9 @@ class Session:
                 self.recenter()
                 continue
             a, b = aim
-            polls = max(14, min(70, int(dist / 15.0) + 10))
+            # Keep bursts short so the runner ack timeout and ramp overshoot stay bounded.
+            burst = max(8, min(int(max_polls), 20))
+            polls = max(10, min(burst, int(dist / 15.0) + 10))
             btn = ["a"] if (jump and cycle % 2 == 0) else None
             moved = self._move_position(lx=int(a * 32000), ly=int(b * 32000), polls=polls,
                                         buttons=btn)
@@ -357,7 +365,7 @@ class Session:
                 # stalled against geometry: strafe, then jump-forward, then back off
                 self.move(lx=int(-b * 26000), ly=int(a * 26000), polls=12)
                 self.move(buttons=["a"], polls=10)
-                self.move(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=22)
+                self.move(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=burst)
         return (self.pos() is not None
                 and math.hypot(tx - self.pos()[0], ty - self.pos()[1]) <= tol)
 
@@ -451,11 +459,13 @@ def main():
     g.add_argument("x", type=float); g.add_argument("y", type=float)
     g.add_argument("--tol", type=float, default=90.0)
     g.add_argument("--cycles", type=int, default=40)
+    g.add_argument("--max-polls", type=int, default=16)
 
     f = sub.add_parser("follow")
     f.add_argument("coords", type=float, nargs="+", help="x y x y ...")
     f.add_argument("--tol", type=float, default=110.0)
     f.add_argument("--via-tol", type=float, default=None)
+    f.add_argument("--max-polls", type=int, default=16)
 
     sub.add_parser("state")
     shot = sub.add_parser("shot")
@@ -481,12 +491,14 @@ def main():
     s = build_session_from_args(args)
 
     if args.cmd == "goto":
-        ok = s.go_to(args.x, args.y, tol=args.tol, max_cycles=args.cycles)
+        ok = s.go_to(args.x, args.y, tol=args.tol, max_cycles=args.cycles,
+                     max_polls=args.max_polls)
         print("reached" if ok else "not reached")
     elif args.cmd == "follow":
         coords = args.coords
         pts = list(zip(coords[0::2], coords[1::2]))
-        ok = s.follow(pts, tol=args.tol, via_tol=args.via_tol)
+        ok = s.follow(pts, tol=args.tol, via_tol=args.via_tol,
+                      max_polls=args.max_polls)
         print("reached" if ok else "not reached")
     elif args.cmd == "state":
         print(json.dumps(Session.summary({"player_state": s.player()}), indent=1))

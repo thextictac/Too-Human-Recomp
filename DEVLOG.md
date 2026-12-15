@@ -3607,3 +3607,51 @@ copy `/tmp/kilo/xvfb_th`); `tools/launch.py`'s `TOOHUMAN_MIN_SWAPS` override
 from Session 80 is now documented in `PORT.md`. Updated `README.md`,
 `PORT.md`, `docs/KNOWN-ISSUES.md`, and `docs/DEEPSEEK-HANDOFF.md` to the
 current Chapter 2 resume point.
+
+## Session 82 — 2026-12-15 (Chapter 2 Hub → Docking Bay → Ice Forest; manual save cold-reloads playable Ice Forest)
+
+**Progress.** Resumed the Chapter 2 lobby snapshot and completed Feasting Hall
+(`GAME_F_AES104`), Heimdall's Office (`GAME_F_W00_AIRPORT_DROPSHIP_LEAVING`),
+and the return to Aesir Hub (`GAME_F_GOING_TO_W02`). Mapped the correct
+Docking Bay route from the Hub directory orb: **north** through the Aesir-logo
+elevator alcove at `(-1804, 22248, -88880)` onto the curved bridge/ramp,
+continuing north to the Airport lower plaza at `(-1266, 26448, -88677.7)`
+(matching Session 81's layout). The east-side metallic corridor at
+`x≈82..1300, y≈15717..14880` instead descends to a deep obelisk chamber (lift
+at the far end returns to the corridor). The Hub directory map overlay marks
+Docking Bay 1 east of the Hub icon; in this Hub plane that route is north.
+`GAME_F_GOING_TO_W02` was already set; checkpoint map still read
+`w00_10_AesirJunctionRoom_pers` while physically in the Airport plaza.
+
+**Ice Forest transition.** Approaching the dropship on the plaza triggered the
+departure cutscene (top-down ship view; new flag `GAME_F_AES099`; crude
+telemetry coordinates/camera values during cinematic). The cutscene completed
+into `w02_00_Tree_Forest_c_pers` at `(108926.2, 67158.8, 83.0)` with Ice Forest
+intro frames and then playable combat. Evidence: `/tmp/kilo/ch2-run5/run/frame-13336.png`,
+`frame-13340.png`–`frame-13347.png`; run5 log
+`/tmp/kilo/ch2-run5/run/logs/launch-7n08jukq/toohuman.log`.
+
+**Manual save + cold reload (AN-7 resolved).** After clearing the first Ice
+Forest combat, the pause ring exposed Save Game; the harness `save` action
+found the option but missed the confirmation signature, so the dialog was
+confirmed manually with `A`. Save wrote `TH1_SaveGame0/savegame.txt` SHA-256
+`1579aebdfebde86be5fffddde202c00ef3e4fd630e464c80244e969fc34b2433` at
+`(106934.1, 67208.1, 102.0)`, snapshot
+`~/.local/share/kilo/toohuman-ch2-iceforest-20261215`. Cold-started a new
+session from that snapshot (`/tmp/kilo/ch2-run6`), pressed START → Continue
+Campaign; it loaded to `playing` in `w02_00_Tree_Forest_c_pers` at
+`(108973.5, 67238.0, 90.0)`, health `1072/1072`, Level 9, with enemies, HUD,
+and movement verified (frame `0016.png`); reload log
+`/tmp/kilo/ch2-run6/run/logs/launch-932eg_zh/toohuman.log` has zero guest
+faults, unregistered calls, or `port-discovery` lines.
+
+**New log finding (AN-9).** The run5 departure cinematic logged one
+`[port-discovery] unregistered function call: 0x82EBE340 guest_lr=0x82EBBF70
+guest_sp=0x706CF770 r3=0x0151DB04 …` at 2026-12-15 15:52:12, ~16 s before the
+first Ice Forest cutscene frame. No guest fault followed, gameplay and the
+cold reload worked; track for disassembly/registration if it recurs.
+
+**Tooling/docs.** Kept the `Session.move` explicit-timeout and `go_to`
+burst-cap fixes with regression tests in `tools/test_offline.py`. Updated
+`README.md`, `PORT.md`, `docs/KNOWN-ISSUES.md` (AN-7 resolved, AN-9 added), and
+`docs/DEEPSEEK-HANDOFF.md` to the Ice Forest resume point.

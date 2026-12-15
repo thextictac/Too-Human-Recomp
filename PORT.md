@@ -225,12 +225,15 @@ the completed route. These checks do not start the game or Xvfb.
 ## Known issues
 
 - **Checkpoint writes vary by transition.** Several Hall of Heroes rooms
-  autosave, and interactive Chapter 2 Aesir Airport now saves
-  `w00_05_AesirAirport_pers` and cold-reloads in place (Session 81). The
-  earlier Chapter 2 cinematics left the prior checkpoint on disk. Use the pause
-  ring's SAVE GAME after gaining control in a new chapter, then confirm the
-  destination by reloading; an interactive Ice Forest save/reload is still
-  pending (AN-7).
+  autosave; interactive Chapter 2 Aesir Airport saves
+  `w00_05_AesirAirport_pers` (Session 81), and a manual Ice Forest save wrote
+  `w02_00_Tree_Forest_c_pers` and cold-reloaded into playable Ice Forest
+  (Session 82; AN-7 resolved, snapshot
+  `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`). Earlier Chapter 2
+  cinematics left the prior checkpoint on disk; use the pause ring's SAVE GAME
+  after gaining control in a new area and confirm by reloading. The harness
+  `save` action can miss the English confirmation dialog in Ice Forest (the
+  dialog was visible; pressing `A` manually wrote the save).
 - **Some guest calls surface as `port-discovery` log entries.** The December 10
   campaign run recorded four; see [Known issues](docs/KNOWN-ISSUES.md#4-guest-dispatch-watch-list)
   for their locations and validation status.

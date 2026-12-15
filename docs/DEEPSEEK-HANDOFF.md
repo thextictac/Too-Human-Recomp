@@ -1,19 +1,20 @@
 # DeepSeek campaign handoff
 
-## Resume in Chapter 2 — Aesir Airport (interactive)
+## Resume in Chapter 2 — Ice Forest (interactive)
 
 Start in the repository root. Use the durable snapshot
-`~/.local/share/kilo/toohuman-ch2-skilled-20261214` (1× `resolution_scale`;
-Bio Engineer L9 with `Strong Long Staff of Ensnaring` equipped, `Idunn's Touch`
-8/8, `Warrior of the Battle-Oar` 4/10, `Warrior of Tyr's Way` 3/10, 6 skill
-points left). It saves in `w00_05_AesirAirport_pers` and cold-reloads in place
-at `(-1296.986, 27310.652, -88545.336)`; save SHA-256
-`f1c758e39163aafb2243b61fb45551a2ac07e778c75ffb57d32f20dbec62ed09`.
-The runner copies the whole profile into a new session directory.
+`~/.local/share/kilo/toohuman-ch2-iceforest-20261215` (1× `resolution_scale`;
+Bio Engineer L9, health 1072). It was manually saved in interactive Ice Forest
+with save SHA-256
+`1579aebdfebde86be5fffddde202c00ef3e4fd630e464c80244e969fc34b2433`.
+Cold Continue Campaign reloads to `playing` in `w02_00_Tree_Forest_c_pers` at
+`(108973.5, 67238.0, 90.0)` with enemies, HUD and movement working; the reload
+log had zero guest faults, unregistered calls or `port-discovery` lines. The
+runner copies the whole profile into a new session directory.
 
 ```bash
-th_profile="$HOME/.local/share/kilo/toohuman-ch2-skilled-20261214"
-th_session=$(mktemp -d /tmp/toohuman-ch2-aesir.XXXXXX)
+th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-20261215"
+th_session=$(mktemp -d /tmp/toohuman-ch2-iceforest.XXXXXX)
 th_build="$PWD/port/out/grndl-fix-20261214"
 TOOHUMAN_BUILD_DIR="$th_build" SDK_LIB="$th_build" \
   ./tools/playtest.py session "$th_profile" --telemetry --lock-health \
@@ -26,9 +27,14 @@ build staged in `port/out/grndl-fix-20261214` includes the GRNDL-1 thunk fix.
 If rebuilding `toohuman`, run `tools/install_runtime.sh` first or the link uses
 the stale SDK runtime.
 
-Select **Continue Campaign** if the session opens on the title. Verify the
-first playing telemetry sample reports `w00_05_AesirAirport_pers` and the
-position above before moving.
+At the title, press **START**, wait for the main menu, then choose **Continue
+Campaign** (highlighted by default) and press **A**. Verify the first playing
+telemetry sample reports `w02_00_Tree_Forest_c_pers`, health 1072 and a
+position near `(108973.5, 67238.0, 90.0)` before moving.
+
+Prior snapshots: `toohuman-ch2-skilled-20261214` (Aesir Airport,
+`w00_05_AesirAirport_pers`, save `f1c758e3…ed09`),
+`toohuman-ch2-cyberlab-20261215`, and `toohuman-ch2-lobby-20261215`.
 
 Send one JSON command per line. Use `{"observe":true}` to get a fresh
 screenshot before making a decision. With the FIFO autopilot, keep `run/`,
@@ -44,8 +50,17 @@ checks as you verify them.
 Before long navigation, add explicit step timeouts to `Session.move`/scripts
 and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
 
-## Aesir navigation notes (Session 81)
+## Aesir navigation notes (Sessions 81–82)
 
+- Hub → Docking Bay 1: from Aesir Hub main hall go **north** to the
+  Aesir-logo elevator alcove at `(-1804, 22248, -88880)`, cross the curved
+  bridge/ramp north to the Airport lower plaza at
+  `(-1266, 26448, -88677.7)` and approach the dropship. The checkpoint map can
+  still read `w00_10_AesirJunctionRoom_pers` while physically in the Airport
+  until the departure cutscene finishes and sets `w02_00_Tree_Forest_c_pers`.
+- The east-side metallic corridor from Hub (`x≈82..1300,
+  y≈15717..14880`) descends to a deep obelisk chamber; ride the lift back up
+  from its far end. The Hub directory map overlay is the reliable guide.
 - Spawn is on the upper walkway at `z≈-88545`; the glowing circular landing
   pad is at `z≈-88600`. The raised parapet/rim (`z≈-88570…-88521`, e.g.
   `(-2050,26800)`) is decorative and dead-ends.
@@ -66,16 +81,14 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
 
 ## Next checks
 
-1. **Aesir hub and Ice Forest.** Walk the lower-terrace ramp into the central
-   hall. Follow the walkthrough (Aesir ~lines 365–440): meet the cybernetics
-   lab head, choose an alignment, explore the lab/computers/obelisk, use the
-   directory orb, visit the Feasting Hall and Heimdall's Office, then board the
-   ship for Ice Forest. Verify the alignment choice and map/travel, then
-   manually save in interactive Ice Forest, cold-reload that copied profile,
-   and confirm it resumes in playable Ice Forest with the expected checkpoint
-   map (AN-7). Record the save hash, reload location, and timed log events.
-2. **Fix the harness timeout** in `tools/playtest_autopilot.py`: explicit
-   per-step `timeout` and capped input bursts before long navigation.
+1. **Advance Ice Forest.** Resume from `toohuman-ch2-iceforest-20261215` and
+   continue through the Ice Forest campaign; look for new `port-discovery`
+   unregistered calls, guest faults, or save/checkpoint issues and record them
+   in [KNOWN-ISSUES](KNOWN-ISSUES.md).
+2. **Watch AN-9.** The Session 82 departure cinematic into Ice Forest logged
+   one `port-discovery` unregistered call (`0x82EBE340`, LR `0x82EBBF70`);
+   gameplay and the cold reload were unaffected (zero in the reload log).
+   Disassemble/register it if it recurs or affects a later cutscene.
 3. **Remaining RPG checks:** RPG-2 equipment damage delta, RPG-4/5 STATS and
    ADV.COMBAT screens, RPG-6 loot/insert/salvage, RPG-8 armor/rune/ability
    slots. Equipment change and skill allocation persistence are already
@@ -93,18 +106,26 @@ only as development diagnostics, not to advance the campaign.
 
 ## References for debugging
 
-- [Development log](../DEVLOG.md) Sessions 78–81: facing/well dispatch,
+- [Development log](../DEVLOG.md) Sessions 78–82: facing/well dispatch,
   GRNDL-1 thunk fix and boss kill, Chapter 2 RPG checks, Aesir map and timeout
-  root cause.
+  root cause, Aesir→Docking Bay→Ice Forest route and Ice Forest save/reload.
 - [Known issues](KNOWN-ISSUES.md) — AN-8 GRNDL-1 fixed; AN-7 Ice Forest save
-  still to verify; guest dispatch watch list and §6 timeout diagnostic.
+  resolved; AN-9 new single unregistered call during the departure cinematic;
+  guest dispatch watch list and §6 timeout diagnostic.
 - [Archived walkthrough](reference/too-human-walkthrough-retro-game.md) —
-  Aesir around lines 365–440; Hall of Heroes around lines 312–361.
-- Evidence screenshots: `/tmp/kilo/campaign7/run/frame-1503.png`,
-  `frame-1524.png`, `frame-0833/0837/0951/1117/1324.png`; GRNDL fight in
-  `/tmp/kilo/campaign6/run/`; timeout log
-  `/tmp/kilo/campaign9/run/logs/launch-3cl0sn3n/toohuman.log`.
-- Snapshots: `toohuman-ch2-skilled-20261214` (current),
+  Aesir around lines 365–440; Ice Forest follows; Hall of Heroes around
+  lines 312–361.
+- Evidence screenshots: `/tmp/kilo/ch2-run5/run/frame-13343.png`–`frame-13418.png`
+  (Ice Forest transition, save dialog and gameplay); `/tmp/kilo/ch2-run6/run/frame-0016.png`
+  (cold-reload gameplay); older Aesir evidence in `/tmp/kilo/campaign7/run/`
+  and GRNDL fight in `/tmp/kilo/campaign6/run/`.
+- Evidence logs: `/tmp/kilo/ch2-run5/run/logs/launch-7n08jukq/toohuman.log`
+  (departure cinematic, one AN-9 unregistered call),
+  `/tmp/kilo/ch2-run6/run/logs/launch-932eg_zh/toohuman.log` (cold reload, zero
+  faults/unregistered calls).
+- Snapshots: `toohuman-ch2-iceforest-20261215` (current),
+  `toohuman-ch2-lobby-20261215`, `toohuman-ch2-cyberlab-20261215`,
+  `toohuman-ch2-skilled-20261214`,
   `toohuman-ch2-aesir-20261214` (pre-equipment arrival),
   `toohuman-w01_11-grndl-20261214` (fight start),
   `toohuman-w01_11-grndl-fight-20261214` (engaged boss).

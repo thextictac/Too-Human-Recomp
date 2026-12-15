@@ -29,6 +29,15 @@ Most "game bugs" are therefore either (a) **unimplemented guest functions**
   Staff of Ensnaring`) and Bio Engineer skill allocation persisted across
   manual save and cold reload (Session 81; snapshot
   `~/.local/share/kilo/toohuman-ch2-skilled-20261214`).
+- **Chapter 2 Ice Forest** (`w02_00_Tree_Forest_c_pers`) reached interactively
+  from Aesir Hub → Docking Bay ramp → dropship departure cutscene. A manual
+  save (SHA-256 `1579aebdfebde86be5fffddde202c00ef3e4fd630e464c80244e969fc34b2433`)
+  cold-reloaded via Continue Campaign to `playing` at `(108973.5, 67238.0, 90.0)`,
+  health `1072/1072`, with enemies/HUD and movement; the cold-reload log had
+  zero guest faults, unregistered calls or `port-discovery` lines (Session 82;
+  snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`; evidence
+  `/tmp/kilo/ch2-run5/run/frame-13416.png`, `frame-13418.png`,
+  `/tmp/kilo/ch2-run6/run/frame-0016.png`).
 - Movement, camera, melee (right-stick), gun (`rt`), dodge; zone transitions.
 - **EQUIPMENT → WEAPONS screen renders**: character model, weapon-category tabs
   (LT…RT), tutorial popup, and legend `Y Preview · A Equip · X Insert ·
@@ -64,8 +73,9 @@ screenshot + save-file diff.
 | AN-4 | Cyberspace well trigger finicky | Walk onto the pad while tapping A; area must be enemy-clear. | high | `RESOLVED` |
 | AN-5 | `w01_07`→`w01_08` lift needs standing at the lip | Stand on the lip so the lift carries the player into the next map. | high | `RESOLVED` |
 | AN-6 | Save in Cyberspace | December 12 manual save resumed at the well-room entrance. The live third-well flag was absent after Continue. | Re-enter the well after reload. | med | `CONFIRMED` |
-| AN-7 | Chapter 2 checkpoint write | The earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk. Several later Hall of Heroes room transitions did autosave. Interactive Aesir Airport now writes `w00_05_AesirAirport_pers` and cold-reloads in place (Session 81). Check the write after reaching interactive Ice Forest. | high | `VERIFY` |
+| AN-7 | Chapter 2 checkpoint write | Earlier cinematics left a `w01_03_Garage_Tram_pers` save on disk; several later Hall of Heroes room transitions autosaved. Interactive Aesir Airport wrote `w00_05_AesirAirport_pers` (Session 81), and a manual save in interactive Ice Forest wrote `w02_00_Tree_Forest_c_pers` (SHA-256 `1579aebd…b2433`). Cold Continue Campaign reload spawned `playing` at `(108973.5, 67238.0, 90.0)`, health 1072, with Ice Forest enemies/HUD and movement; zero faults/unregistered calls in the reload log (Session 82; snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`). | high | `RESOLVED` |
 | AN-8 | **GRNDL-1 boss inert + invulnerable (FIXED)** (`w01_11_HOHBossFight`, first reach 2026-12-14) | Was: approaching the brass construct started the encounter but it never attacked (`damage_events` 0), took no damage, and its body wedged the player (`(-15219,50680,-5195)`); arena load logged 2 `port-discovery` unregistered calls, `0x823E3CD8` and `0x823E1B18`. Root cause: both were unregistered 12-byte virtual-base adjustor thunks (`lwz r11,-4(r3); subf r3,r11,r3; b …`) in gaps between existing thunks; their tail targets `sub_824D5B40` and `sub_824D5BB0` already existed. Fix: added only the two exact 12-byte entries to `port/toohuman_manifest.toml` (`end = 0x823E3CE4` and `0x823E1B24`), regenerated codegen, and rebuilt in `port/out/grndl-fix-20261214` after `tools/install_runtime.sh` (runtime sha `19a7e966…`). Verified: zero `port-discovery`/`port-equip` lines and zero guest faults; GRNDL-1 attacks (`damage_events` 26→8544) and was killed (HP 23314/23934→0); kill set `GAME_F_GRENDEL_KILLED`, `GAME_F_LEAVING_W01`, `GAME_F_HALL_OF_HEROES_DONE`, `GAME_F_W00_AIRPORT_DROPSHIP_ARRIVING`, checkpoint `CHK_HALL_OF_HEROS_3`; autosave reload resumes in the Chapter 2 Aesir arrival cinematic with zero faults. Evidence: `/tmp/kilo/campaign6/run/frame-0104.png`, `frame-0524.png`, `logs/launch-3hm5m5hk/toohuman.log`; snapshot `~/.local/share/kilo/toohuman-ch2-aesir-20261214`. | high | `RESOLVED` |
+| AN-9 | Single unregistered call during dropship departure → Ice Forest | Session 82 run5 log (`/tmp/kilo/ch2-run5/run/logs/launch-7n08jukq/toohuman.log`, 2026-12-15 15:52:12) recorded one `[port-discovery] unregistered function call: 0x82EBE340 guest_lr=0x82EBBF70 guest_sp=0x706CF770 r3=0x0151DB04 …` during the departure cutscene/loading transition into Ice Forest. No guest fault followed; gameplay reached Ice Forest and a cold-reload log had zero unregistered/`port-discovery` lines. Needs disassembly/registration if it recurs or affects a later cutscene. | med | `VERIFY` |
 
 ## 4. Guest dispatch watch list
 

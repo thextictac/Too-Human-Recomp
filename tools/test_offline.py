@@ -33,6 +33,26 @@ class Autopilot(unittest.TestCase):
                 session.face_toward(1, 1)
             self.assertFalse((Path(directory) / "teleport").exists())
 
+    def test_move_sends_explicit_timeout(self):
+        session = Session(".", "", "")
+        with patch.object(session, "send", return_value={}) as send:
+            session.move(ly=32000, polls=16)
+            session.move(ly=32000, polls=16, timeout=45)
+        self.assertEqual(send.call_args_list[0].args[0]["timeout"], 25)
+        self.assertEqual(send.call_args_list[1].args[0]["timeout"], 45)
+
+    def test_go_to_caps_burst_polls(self):
+        session = Session(".", "", "")
+        polls = []
+        toggles = iter([(0, 0, 0), (0, 0, 0), (1000, 0, 0), (1000, 0, 0),
+                        (1000, 1000, 0), (1000, 1000, 0), (1, 1, 0)])
+        with patch.object(session, "pos", side_effect=lambda: next(toggles)), \
+                patch.object(session, "_axis_basis", return_value=((1, 0), (0, 1))), \
+                patch.object(session, "_move_position",
+                             side_effect=lambda **kw: (polls.append(kw["polls"]), None)[1]):
+            session.go_to(5000, 0, tol=10, max_cycles=1)
+        self.assertTrue(polls and all(p <= 16 for p in polls), polls)
+
     def test_probe_drift_and_wall(self):
         session = Session(".", "", "")
         with patch.object(session, "pos", return_value=(0, 0)), patch.object(
