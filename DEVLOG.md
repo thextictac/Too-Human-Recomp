@@ -3655,3 +3655,74 @@ cold reload worked; track for disassembly/registration if it recurs.
 burst-cap fixes with regression tests in `tools/test_offline.py`. Updated
 `README.md`, `PORT.md`, `docs/KNOWN-ISSUES.md` (AN-7 resolved, AN-9 added), and
 `docs/DEEPSEEK-HANDOFF.md` to the Ice Forest resume point.
+
+## Session 83 — 2026-12-15/16 (Ice Forest `w02_05_Tree_Forest_pers` to upper terrace; internal arena explored and saved)
+
+**Progress from the rung2 snapshot.** Resumed
+`~/.local/share/kilo/toohuman-ch2-iceforest-rung2-20261215` (save SHA-256
+`53ff23457aca9b7129306bc884396447dfc62fd6768ca45908396798226641c5`). It loaded
+to `playing` in `w02_05_Tree_Forest_pers` at
+`(-117150.12,-24072.611,16358.916)`, health `1155/1155`. Cleared the first
+landing wave, which autosaved `503a4921524f0d83008c8cc38e6531d7762140dd00d6bec7b299833f2ece74d6`
+at 2026-12-15 23:54:46; continued through the red-mirror plaza, bridge wave and
+fire-arena encounter (two copper mechs plus a dormant dark elf), chased/killed a
+far `0x82104180` actor, and climbed the purple-beam pylons to the upper terrace
+at `(-133159,-35751,17796)`. Cleared the terrace spider and golden-warrior
+wave, then checked the dome walkways, closed gate, broken bridge/purple-beam
+platform and hull/lift doorway. Evidence frames/logs are under
+`/tmp/kilo/ch2-run9/run/`.
+
+**Internal arena entry and exploration.** At the hull doorway
+`(-134312,-36167)` melee triggered a green A prompt; pressing **A** teleported
+the player to `(-204424.3,222368.6,30086.3)`, an internal arena whose geometry
+and spawn coordinates match `w02_arena01_pers` (spawn record in
+`w02_arena01_pers` 0x71ce3cf2 rec1). Cleared the golden-warrior wave
+(`0x820f5640`, ~25 kills); telemetry then consistently reported zero hostiles
+in the area. Explored the hall, circular arena, tree-base octagonal/medallion
+platforms, outer floor, raised orange bridges and blue doorway/portal areas.
+Attempted push interactions at `0x6691420f` rec0 `(-200349,224377)`, the
+medallions at `(-201913,223395)`, and the tree-base medallion
+`(-199997,222747)` with RT holds/yaw sweeps; the pawn stayed in gun-aim pose
+and no VFX/cutscene/flag change occurred. Tried the west hall blue doorway near
+`(-205018,222438)` (boundary around x `-205035`) and the side-room doorway
+near `(-204273,222137)` with walking, jumping and **A** taps, plus **A** on the
+pads; no map transition occurred. `checkpoint_map` remained
+`w02_05_Tree_Forest_pers` throughout.
+
+**Offline map-package findings.** Extracted-package scans under
+`/tmp/kilo/re_w0205`, `/tmp/kilo/re_w02c3`, `/tmp/kilo/re_w0104`,
+`/tmp/kilo/re_w0109` and `/tmp/kilo/re_w0112` show:
+- `w02_arena01_D00` has two `0x6691420f` records at
+  `(-200349.453,224377.016,30214.777)` and
+  `(-196125.891,223375.5,31901.496)`; `w02_arena01_D01`–`D03` each have one at
+  `(-200437.453,225208.562,38892.797)`. `w02_arena01_DC01` has six
+  `0xc647956e` records, including the west doorway at
+  `(-205018.69,222438.08,30149.36)`. `w02_arena01_D00` also has 723
+  `0x63df772e` trigger volumes; `0x247af574` is absent from the arena maps.
+- `w02_c3_*` packages contain lush forest/cyberspace art and materials,
+  `0x247af574` records in `w02_c3_C00` (7), plus `0x6691420f` pads in
+  `w02_c3_art`, `w02_c3_art_areaC` and `w02_c3_section05/11_art_D00`. This
+  supports a working hypothesis that the internal room reached through the
+  terrace door is a secret arena (`w02_arena01/02`) rather than the story
+  cyberspace map (`w02_c3`); this has not been verified in-game. Re-verify the
+  upper-terrace well/door route on the next run instead of repeating the arena
+  doorway attempts.
+
+**Save, exit and log findings.** The pause-ring Save Game action again returned
+`could not verify the Save Game confirmation` while leaving the English
+confirmation dialog open; pressing **A** confirmed it. The save wrote
+`w02_05_Tree_Forest_pers` at `(-204429,222140,30114.5)`, yaw `118.185°`,
+health `1155/1155`, 32 game flags (checkpoint flags `CHK_HALL_OF_HEROS_1..3`),
+SHA-256
+`714a5d0489304d1fbb254785c26a164a7f15b2905adb77f09c339482cbb02eeb`
+(mtime 2026-12-16 17:15:17 -0500). Final telemetry is preserved at
+`/tmp/kilo/ch2-run9/player-state-at-close.json`. The full profile was copied to
+durable snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216`
+with the run9 log; run9 playtest/game processes were stopped and confirmed
+gone. A cold reload of this arena save has not been tested and is the first
+check for the next session.
+
+Run9 (10,358 steps) had zero guest faults and 7 unregistered `port-discovery`
+calls (AN-9's `0x82EBE340` recurred once at the 23:54:46 autosave transition;
+six new addresses are tracked as AN-10 in KNOWN-ISSUES). No code changes were
+needed; docs updated.

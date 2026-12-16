@@ -229,7 +229,12 @@ the completed route. These checks do not start the game or Xvfb.
   `w00_05_AesirAirport_pers` (Session 81), and a manual Ice Forest save wrote
   `w02_00_Tree_Forest_c_pers` and cold-reloaded into playable Ice Forest
   (Session 82; AN-7 resolved, snapshot
-  `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`). Earlier Chapter 2
+  `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`). Session 83 progressed
+  through `w02_05_Tree_Forest_pers` to the upper terrace and an internal arena,
+  writing a manual save SHA-256
+  `714a5d0489304d1fbb254785c26a164a7f15b2905adb77f09c339482cbb02eeb`
+  (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216`;
+  cold reload not yet verified). Earlier Chapter 2
   cinematics left the prior checkpoint on disk; use the pause ring's SAVE GAME
   after gaining control in a new area and confirm by reloading. The harness
   `save` action can miss the English confirmation dialog in Ice Forest (the

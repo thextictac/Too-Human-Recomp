@@ -22,7 +22,11 @@ This is a **static recompilation** of the original game, not an emulator and not
 **In development. The current campaign run defeated GRNDL-1, completed the
 Chapter 2 Aesir Hub and Docking Bay route, and reached interactive Ice Forest.
 A manual Ice Forest save cold-reloads into playable
-`w02_00_Tree_Forest_c_pers` with zero guest faults.**
+`w02_00_Tree_Forest_c_pers` with zero guest faults. A later run progressed
+through `w02_05_Tree_Forest_pers` to the upper terrace and reached an internal
+arena; its latest manual save is in snapshot
+`~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216` (cold reload not
+yet verified).**
 
 | Component | Status |
 | --- | --- |
