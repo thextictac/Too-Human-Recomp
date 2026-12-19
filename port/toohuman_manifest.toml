@@ -305,6 +305,35 @@ end = 0x823E3CE4
 [entrypoint.functions."0x823E1B18"]
 end = 0x823E1B24
 
+# Ice Forest w02_05/arena discovery calls (AN-9/AN-10; DEVLOG Session 83).
+# Exact retail bodies decoded from the image; each sits in a gap between
+# generated functions and its dispatch/tail targets are already generated.
+# 0x8235C2D0: 16-byte vtable dispatch stub, slot +0x818.
+[entrypoint.functions."0x8235C2D0"]
+end = 0x8235C2E0
+# 0x8235C2E0: 12-byte constant accessor returning 0x820DAB9C.
+[entrypoint.functions."0x8235C2E0"]
+end = 0x8235C2EC
+# 0x825051F8: 24-byte virtual wrapper, stores 1 at r3+0x908, dispatches slot +0x818.
+[entrypoint.functions."0x825051F8"]
+end = 0x82505210
+# 0x82529290/A0/B0: 16-byte vtable dispatch stubs, slots +0x980/+0x974/+0x978.
+[entrypoint.functions."0x82529290"]
+end = 0x825292A0
+[entrypoint.functions."0x825292A0"]
+end = 0x825292B0
+[entrypoint.functions."0x825292B0"]
+end = 0x825292C0
+# 0x826527C0: 12-byte setter, stores 1 at r3+0x24 and returns.
+[entrypoint.functions."0x826527C0"]
+end = 0x826527CC
+# 0x8266BB18: 16-byte vtable dispatch stub, slot +0x68c.
+[entrypoint.functions."0x8266BB18"]
+end = 0x8266BB28
+# 0x82EBE340 (AN-9): 8-byte r3 adjustor thunk, addi r3,r3,0x3c; b 0x82EB63B0.
+[entrypoint.functions."0x82EBE340"]
+end = 0x82EBE348
+
 # 0x8249CBA0 is the pause-ring EQUIPMENT "Equip" dispatch thunk (vtable slot
 # +0x49C): lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr, 16 bytes, end
 # 0x8249CBB0. Registered by InstallEquipProbe with a retail target check.

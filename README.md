@@ -25,8 +25,12 @@ A manual Ice Forest save cold-reloads into playable
 `w02_00_Tree_Forest_c_pers` with zero guest faults. A later run progressed
 through `w02_05_Tree_Forest_pers` to the upper terrace and reached an internal
 arena; its latest manual save is in snapshot
-`~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216` (cold reload not
-yet verified).**
+`~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216` (cold reload
+resumes at `w02_05` start). A newer run fixed the Ice Forest arena/goblin
+thunk calls, cleared the lower arena and red gates, entered the story
+Cyberspace well, and saved in snapshot
+`~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219` (cold reload
+not yet tested).**
 
 | Component | Status |
 | --- | --- |

@@ -3726,3 +3726,81 @@ Run9 (10,358 steps) had zero guest faults and 7 unregistered `port-discovery`
 calls (AN-9's `0x82EBE340` recurred once at the 23:54:46 autosave transition;
 six new addresses are tracked as AN-10 in KNOWN-ISSUES). No code changes were
 needed; docs updated.
+
+## Sessions 84–86 — 2026-12-16/19 (Ice Forest descent, arena gates, Cyberspace well; AN-9/AN-10 thunk fix)
+
+**Arena save reload and hidden terrace chamber (run10).** Cold-reloading
+`toohuman-ch2-iceforest-arena-20261216` (save `714a5d04…02eeb`) spawned at the
+start of `w02_05_Tree_Forest_pers` at
+`(-117150.12,-24072.611,16358.916)`, health 1155, so the saved position inside
+the internal arena did not persist. Re-ran the landing wave, red-mirror plaza,
+fire-arena bosses and purple-beam pylons to the upper terrace. Revisited the
+ornate hull wall at `(-134267,-36301)`; attacking it with melee opened the
+hidden-well chamber shutter (the barrier had been closed in the fresh reload),
+but the well behind it at `(-134651,-36665)` remained unreachable because the
+`GAME_F_IF_ARENA_5_DONE` arena portal is already complete in this profile.
+Entering the chamber triggered the hidden checkpoint and autosave
+`0b7628e7…6150`; snapshot `toohuman-ch2-iceforest-well-20261217`. Cold reload
+of that autosave spawned at `(-134110.31,-36332.07,17779.14)` on the terrace.
+
+**First lower-arena attempt and runtime fix (runs 11–12).** Followed the Ice
+Forest main route west across the terrace bridges to the circular platform at
+`(-142493,-34952)` (its disc is a teleport destination from the well source,
+not a forward launchpad). Descended the long south-canyon path and cleared the
+canyon waves, but the lower arena's first pass hit stuck/invulnerable behavior:
+some `0x820f5640` enemies stayed at `damage_884=0`, the player became frozen
+near `(-132368,-38144)`, and the logs recorded new `port-discovery` calls
+(`0x825051F8` on `0x820f5640`, `0x8235C2D0/E0` on `0x82105460`,
+`0x82529290/A0/B0` on `0x821060c8`, `0x826527C0`, `0x8266BB18`, plus AN-9
+`0x82EBE340`).
+
+Subagent disassembly found all nine addresses were instruction-exact
+thunks/stubs whose tail targets already existed: AN-9 `0x82EBE340` (r3
+adjustor), `0x8235C2D0` (vtable dispatch `+0x818`), `0x8235C2E0`
+(`ATH1DarkelfLeaderPawn` name accessor), `0x825051F8` (virtual wrapper setting
+`+0x908` then dispatching `+0x818`), `0x82529290/A0/B0` (vtable dispatch
+`+0x980/+0x974/+0x978`), `0x826527C0` (setter), and `0x8266BB18` (vtable
+dispatch `+0x68c`). Added the exact minimal ranges to
+`port/toohuman_manifest.toml`, regenerated codegen, and staged build
+`port/out/iceforest-thunks-20261219` (`toohuman` SHA-256
+`693ea6517700f1a11ac103c8ebecbd795ba3a065bd07583bf8551afb9254c238`);
+`tools/test_offline.py -v` passed 10/10. The fix controls `damage_884=1`
+windows: the Darkelf Leader (`0x82105460`) is vulnerable during its slam
+animation, and the golden `0x825051F8` wrapper resets the gate.
+
+**Fixed-build run13 — lower route to Cyberspace (run13).** Resumed from
+`toohuman-ch2-iceforest-bridge-20261219` (save
+`3f662590…da85`); cold Continue spawned at `(-139040,-33322,17770)` in
+`w02_05_Tree_Forest_pers`, health 1174. Cleared the platform wave (5×
+`0x820f5640` + `0x82196288`), the canyon trail waves, then the lower arena:
+killed both Darkelf Assault Pawns (`0x821060c8`) and the Darkelf Leader
+`0x82105460` (HP 3826→0 after baiting its slam/vulnerability; the red
+forcefield gate at `(-132207,-37949)` opened once the arena was clear). Followed
+the lower ring west; at the second red gate near `(-140806,-34674)` cleared
+6 Ice goblins (`0x82197658`) and 6 Exploding goblins (`0x82196c70`) — note
+`IGNORE_VTS` in `playtest_autopilot.py` omitted `0x82196c70`, so they had to be
+targeted explicitly; used gun bursts, reload, dodge/roll and Ruiner to avoid
+ice freeze. The gate opened and the route continued through ring nodes
+`(-141687,-34182)` → `(-142092,-34322)` to the lower source pad
+`(-143710,-34345,16080)`. Stepping on the pad teleported to the well platform
+at `(-145960,-33346,17470)`.
+
+At the well platform, pressed **A** at the blue basin `(-145976,-32457,17727)`
+and entered Cyberspace (`GAME_F_IF_WELL_1` set); skipped the intro cutscene
+with B. Explored the Cyberspace clearing: blue well basin at
+`(9068,5022,96)`, ground item obelisk at `(6336,3124,-64)`, blue push tree at
+`(7200,4432,179)`, and the rune pad around `(6704,3296,-3.4)`. Attempts to
+hold **RT** on/near the pad produced push stance and a brief tree zoom/VFX, but
+the tree did not fall and no bridge/push-gate completion flag was set yet.
+Manual save confirmed via pause ring **SAVE GAME → A** wrote
+`50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`
+(mtime 2026-12-19 12:24:34 -0500) with player in Cyberspace at
+`(6690.5588,3187.9873,-8.4724)`; snapshot
+`toohuman-ch2-iceforest-cyberspace-20261219`. Game processes were stopped and
+confirmed gone.
+
+Run13 (4,436 steps) had **zero guest faults** and **zero occurrences of the
+AN-9/AN-10 addresses**; two new unregistered calls logged at 11:04:52 during
+Cyberspace entry/transition: `0x823E5140` (vptr `0x820E9380`) and
+`0x823E3CD0` (vptr `0x820E9478`, guest_lr `0x825D26E0`). Tracked as AN-11.
+No further code changes beyond the manifest thunks were needed.

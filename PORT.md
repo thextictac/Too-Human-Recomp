@@ -234,7 +234,14 @@ the completed route. These checks do not start the game or Xvfb.
   writing a manual save SHA-256
   `714a5d0489304d1fbb254785c26a164a7f15b2905adb77f09c339482cbb02eeb`
   (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216`;
-  cold reload not yet verified). Earlier Chapter 2
+  cold reload resumed at the `w02_05` landing start). Sessions 84–86 fixed
+  AN-9/AN-10 Ice Forest thunks in
+  `port/out/iceforest-thunks-20261219`, cleared the lower Ice Forest arena and
+  red gates, entered the story Cyberspace well, and manually saved in
+  Cyberspace with SHA-256
+  `50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`
+  (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219`;
+  cold reload not yet tested). Earlier Chapter 2
   cinematics left the prior checkpoint on disk; use the pause ring's SAVE GAME
   after gaining control in a new area and confirm by reloading. The harness
   `save` action can miss the English confirmation dialog in Ice Forest (the
