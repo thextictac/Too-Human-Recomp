@@ -3877,4 +3877,6 @@ recurred once at 03:06:10 (Cyberspace transition), and new `0x823E6968`
 appeared once at 04:48:28 (`guest_lr=0x824E912C`, `r3_vptr=0x82147EB8`),
 tracked as AN-12. No fault followed either call. Manual save via the pause
 ring (**SAVE GAME → A**) was verified by a changed save hash; the harness
-`save` action still reports it cannot verify the English dialog.
+`save` action still reports it cannot verify the English dialog. Run15 game,
+playtest and keeper processes were stopped and confirmed gone after
+snapshotting.

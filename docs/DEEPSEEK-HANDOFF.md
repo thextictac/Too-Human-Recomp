@@ -43,12 +43,11 @@ Verified / useful snapshots:
   `(108973.5,67238.0,90.0)`, health 1072, zero faults/calls. The runner copies
   the whole profile into a new session directory.
 
-Run15 (`/tmp/kilo/ch2-run15`, background keeper id
-`bgp_2926293300019eBMlK2DB0sUID`, playtest id
-`bgp_29262eaa5001AFIpXQx2WWkjI8`) was still alive at the end of Session 90
-at the lower-corridor ramp around `(-182415,-61274,22397)`; stop it cleanly if
-not resuming, or continue in-place with the existing FIFO. Its latest manual
-save is snapshotted separately as `w0207-gauntlet-20261220`.
+Run15 (`/tmp/kilo/ch2-run15`) was stopped cleanly and its processes were
+verified gone at the end of Session 90, after the manual save at the
+lower-corridor ramp around `(-182415,-61274,22397)` and snapshotting as
+`w0207-gauntlet-20261220`. Its logs, FIFO history and output remain in
+`/tmp/kilo/ch2-run15` for reference; start a fresh session from the snapshot.
 
 ```bash
 th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220"
