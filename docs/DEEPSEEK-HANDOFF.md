@@ -1,26 +1,37 @@
 # DeepSeek campaign handoff
 
-## Resume in Chapter 2 — Ice Forest (interactive)
+## Resume in Chapter 2 — Ice Forest / `w02_07` (interactive)
 
 Start in the repository root. The latest durable snapshot is
-`~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219` (Bio Engineer,
-health 1174, `checkpoint_map w02_05_Tree_Forest_pers`). It was manually saved
-near the end of Session 86 inside Cyberspace at
-`(6690.5588,3187.9873,-8.4724)`, with save SHA-256
-`50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`.
-Flags include `GAME_F_IF_WELL_1` and `GAME_F_PUSH_POWER_ACTIVE`; the
-Cyberspace tree-push/bridge completion flag is **not** set yet.
-**Cold Continue reload of this Cyberspace save has not been tested.** Per AN-6,
-a save made in Cyberspace may resume at the well-room entrance and drop a live
-third-well flag, so re-enter the well after reload if needed.
+`~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+(Bio Engineer, health 1211, `checkpoint_map w02_07_Tree_Forest_pers`). It was
+manually saved near the end of Session 90 at
+`(-182415.5,-61274.4,22397.1)` after clearing the first final-gauntlet wave;
+save SHA-256
+`329e2324be22c2190548c5097b06e4aba7c17d9840c289abdb4d82f852dd39a2`.
+Flags include `GAME_F_IF_WELL_1` and `GAME_F_IF_VALKYRIE_PRT2_DONE`. **Cold
+Continue reload of this manual save has not been tested.**
 
-Verified fallbacks:
+Verified / useful snapshots:
+- `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-south-20261220`
+  (autosave `171594c2d7c4eccf7f62ae353e5cad310cff25e9157b5e99edf07c22a7487aaa`):
+  autosaved on landing at `(-176981,-57786,22350)` before the first
+  final-gauntlet wave; cold reload untested.
+- `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-20261220`
+  (autosave `33847c51eb8f138adc31c477a340d9680f7626f1f91c7fe211bfd7364413af91`):
+  entry to `w02_07_Tree_Forest_pers` after the `w02_05` elevator; cold reload
+  untested.
+- `~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219`
+  (save `50c9ec44…05925`): cold-reloaded in run15 to the `w02_05` checkpoint
+  at `(-139040.11,-33322.45,17769.83)`, health 1174; the live
+  `GAME_F_IF_WELL_1` flag was absent until re-entering the well (AN-6, still
+  confirmed). The Cyberspace tree push is now solved (see notes).
 - `~/.local/share/kilo/toohuman-ch2-iceforest-bridge-20261219` (save
-  `3f662590…da85`): cold-reloaded in run13 to `playing` at
-  `(-139040.11,-33322.453,17769.826)` in `w02_05_Tree_Forest_pers`, health
-  1174; platform/canyon waves respawned and the fixed build cleared them.
+  `3f662590…da85`): verified reload to `w02_05` checkpoint
+  `(-139040.11,-33322.453,17769.826)`, health 1174; platform/canyon waves
+  respawned and the fixed build cleared them.
 - `~/.local/share/kilo/toohuman-ch2-iceforest-lower-20261219` (save
-  `bf94f007…9d0b`, after the first lower-arena leader/gate progress; reload
+  `bf94f007…9d0b`, after first lower-arena leader/gate progress; reload
   untested).
 - `~/.local/share/kilo/toohuman-ch2-iceforest-well-20261217` (save
   `0b7628e7…6150`): reloaded to `(-134110,-36332,17779)` on the upper terrace.
@@ -32,8 +43,15 @@ Verified fallbacks:
   `(108973.5,67238.0,90.0)`, health 1072, zero faults/calls. The runner copies
   the whole profile into a new session directory.
 
+Run15 (`/tmp/kilo/ch2-run15`, background keeper id
+`bgp_2926293300019eBMlK2DB0sUID`, playtest id
+`bgp_29262eaa5001AFIpXQx2WWkjI8`) was still alive at the end of Session 90
+at the lower-corridor ramp around `(-182415,-61274,22397)`; stop it cleanly if
+not resuming, or continue in-place with the existing FIFO. Its latest manual
+save is snapshotted separately as `w0207-gauntlet-20261220`.
+
 ```bash
-th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219"
+th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220"
 th_session=$(mktemp -d /tmp/toohuman-ch2-iceforest.XXXXXX)
 th_build="$PWD/port/out/iceforest-thunks-20261219"
 TOOHUMAN_BUILD_DIR="$th_build" SDK_LIB="$th_build" \
@@ -43,12 +61,14 @@ TOOHUMAN_BUILD_DIR="$th_build" SDK_LIB="$th_build" \
 
 Use the `iceforest-thunks-20261219` build: it adds the AN-9/AN-10 Ice Forest
 thunk registrations on top of `grndl-fix-20261214` (offline tests 10/10).
-If the Cyberspace save does not reload cleanly, substitute the verified
-`toohuman-ch2-iceforest-bridge-20261219` fallback. On a heavily loaded shared
-host, add `TOOHUMAN_MIN_SWAPS=4` and optionally
-`TOOHUMAN_XVFB=/path/to/unique-Xvfb-copy` (the default remains `Xvfb`). If
-rebuilding `toohuman`, run `tools/install_runtime.sh` first or the link uses
-the stale SDK runtime.
+`tools/playtest_autopilot.py` now leaves `IGNORE_VTS` empty so active exploding
+goblins (`0x82196c70`) are targeted normally; this fix is committed with the
+Session 87–90 docs. If the manual `w0207-gauntlet` save does not reload
+cleanly, substitute the `w0207-south` autosave (replays the first gauntlet
+wave) or the `w0207` entry autosave. On a heavily loaded shared host, add
+`TOOHUMAN_MIN_SWAPS=4` and optionally `TOOHUMAN_XVFB=/path/to/unique-Xvfb-copy`
+(the default remains `Xvfb`). If rebuilding `toohuman`, run
+`tools/install_runtime.sh` first or the link uses the stale SDK runtime.
 
 At the title, press **START**, wait for the main menu, then choose **Continue
 Campaign** (highlighted by default) and press **A**. Verify the first playing
@@ -174,13 +194,14 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
   `(8500,5000)→(8530,4800)→(8520,4370)→(8560,4240)→(8490,4010)→(8590,3940)→
   (8590,3830)→(8330,3640)→(7960,3530)→(7520,3530)→(7150,3415)→(6704,3296)`.
   Ground z rises/dips along the trail; `go_to` needs ~100–150 tolerance.
-- **Tree push unresolved:** holding **RT** on the rune pad produces push
-  stance and a brief tree zoom/crack VFX, but the giant tree does not fall and
-  no push-gate flag is set. Camera/pawn facing matters; the tree was to the
-  right of the camera in most attempts. Try aligning the **camera** (not just
-  pawn yaw via `face_toward`) toward the tree before holding RT, or pushing
-  from the southwest side near the tree base. Item pillar at the ground may
-  also need **A** interaction; it is on a dark pedestal left of the rune pad.
+- **Tree push SOLVED (run15).** On the rune pad at
+  `(6459.98,3199.29,-1.58)`, call `face_toward(6016.4,2880.4)` (the
+  cyan-cracked tree), then tap **LB** to recenter the camera behind the pawn,
+  then hold **RT**. The push stance/zoom/white flash plays, the giant tree
+  topples to a broken stump, and the Forest bridge extension completes. The
+  item pillar at `(6336,3124,-64)` was looted (`Striking` rune). Note
+  `GAME_F_PRE_CONAN_BRIDGE` is a Chapter 1 leftover flag, not the Ice Forest
+  bridge-completion flag; no new flag name changed on the push.
 - **Manual save:** in-game pause ring **SAVE GAME → A** wrote hash
   `50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`
   at `(6690.5588,3187.9873,-8.4724)`, snapshot
@@ -190,27 +211,68 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
   new calls (`0x823E5140`, `0x823E3CD0`) appeared at Cyberspace transition
   (AN-11) with no fault; disassemble/register if they recur.
 
+## Ice Forest / w02_07 notes (Sessions 87–90)
+
+- **After Cyberspace exit (`w02_05`):** the blue basin exits back to the well
+  platform. The next launchpad (`(-145027,-32413)` record point) goes to the
+  arrival pad at `(-142493,-34951,17671)`. Follow the deck/curved bridge into a
+  circular arena (6 `0x82103798` goblins), then into the large inner room
+  (fight `0x821060c8` / `0x8219dad8` there). The purple-cross elevator trigger
+  around `(-150338,-44398,17908)` lifts to `w02_07_Tree_Forest_pers`.
+- **w02_07 first boss arena:** enter at `(-150941,-44026,22370)`, health 1192.
+  Clear 6 small grunts, then **The Cruel Death from the Dark** (`0x82105460`,
+  HP 4004; normal melee combos) and **Spine Breaker** (`0x8211c230`, HP 3640).
+  Melee only registers reliably after **LB** recenter + facing; Spine Breaker
+  stops losing HP under melee near HP ~522, then point-blank gun sweeps
+  (`RT` + `ry`/`rx`, occasional `rs`) finish it. Entry autosave is
+  `w0207-20261220`.
+- **Next launchpad:** hub walkway nodes lead to launchpad `(-153997,-53796)`
+  (record z is ~100 below the walking surface); it teleports to the southern
+  arena at `(-154209,-59372,22319)`. Clear 13 hostiles including **Waster of
+  Skulls** (`0x8211c230`, HP 3337), **Rending Fire** (`0x8211b1d8`, HP 3640),
+  and `0x82103798` / `0x821060c8` grunts. Afterward, the next launchpad is near
+  `(-159087,-62214)` → landing `(-167723,-59860,23685)`; clear two `0x82104180`
+  (HP 1178/1080) and take launchpad `(-170911,-59156)` → `(-175555,-58320)` /
+  `(-176981,-57785,22349)`. That landing autosaves
+  (`w0207-south-20261220`, `171594c2…7aaa`).
+- **Final-gauntlet first wave:** from `w0207-south` clear 8 hostiles
+  (another `0x8211b1d8` HP 3337 plus `0x821060c8` / `0x82103798`), setting
+  `GAME_F_IF_VALKYRIE_PRT2_DONE`. Follow hall nodes from `(-178906,-59286)`
+  through `(-180712,-61991)` to `(-180598,-62527)` → `(-180835,-63065)` →
+  `(-181118,-63603)`, then descend to the lower corridor around
+  `(-182k,-62k)` and west to `(-182400,-61320,22533)`. No more enemies spawned.
+  The manual save `w0207-gauntlet-20261220` (`329e2324…39a2`) sits near
+  `(-182415,-61274,22397)` on a dark ramp/ledge under the red-lit structure.
+  Next: find the item obelisk / end-of-path elevator to the next level (watch
+  for `0x823E6968`, AN-12).
+- **Autopilot `IGNORE_VTS` fix:** `0x82196c70` is an active exploding goblin,
+  not a dead finisher; `IGNORE_VTS` is now `set()` and exploding goblins are
+  targetable by `hostiles()`.
+- **Run15 diagnostics:** zero guest faults; AN-11 `0x823E5140` recurred once
+  at 03:06:10; new unregistered call `0x823E6968` once at 04:48:28
+  (`guest_lr=0x824E912C`, `r3_vptr=0x82147EB8`), tracked as AN-12.
+
 ## Next checks
 
-1. **Resume and finish Cyberspace.** Test cold reload from
-   `toohuman-ch2-iceforest-cyberspace-20261219` using the
-   `port/out/iceforest-thunks-20261219` build. If reload lands at the well
-   room/entrance, re-enter the well; then interact with the ground item pillar
-   around `(6336,3124,-64)` (A), align the camera toward the push tree at
-   `(7200,4432,179)`, hold RT to knock it down (expect bridge extension and a
-   push-gate flag), and exit via the blue well basin at `(9068,5022,96)`.
-2. **Continue Ice Forest after the bridge.** Return to `w02_05`, cross the
-   extended bridge toward the next section/story goal; watch for save/checkpoint
-   issues and new `port-discovery` calls.
-3. **Watch AN-11.** Disassemble/register `0x823E5140` (vptr `0x820E9380`) and
-   `0x823E3CD0` (vptr `0x820E9478`) if they recur or affect Cyberspace exit;
-   AN-9/AN-10 are fixed in the new build.
+1. **Resume `w0207-gauntlet-20261220`.** Verify cold reload (not yet tested);
+   if it lands cleanly, continue from the lower corridor around
+   `(-182415,-61274,22397)` toward the item obelisk and the elevator at the
+   end of the path. If reload fails, use `w0207-south-20261220` and replay the
+   first final-gauntlet wave.
+2. **Continue Ice Forest to the end.** Clear the remaining waves/halls toward
+   the next level (Death Blow/hall, energy cell, red-gate elevator, four-cell
+   upper arena per the archived walkthrough). Save and snapshot at each
+   autosave/manual save, and record the next map.
+3. **Watch AN-11/AN-12.** Disassemble/register `0x823E5140` (vptr
+   `0x820E9380`), `0x823E3CD0` (vptr `0x820E9478`), and `0x823E6968`
+   (`guest_lr=0x824E912C`, vptr `0x82147EB8`) if they recur or affect gameplay;
+   AN-9/AN-10 are fixed in `iceforest-thunks-20261219`.
 4. **Remaining RPG checks:** RPG-2 equipment damage delta, RPG-4/5 STATS and
-   ADV.COMBAT screens, RPG-6 loot/insert/salvage, RPG-8 armor/rune/ability
-   slots. Equipment change and skill allocation persistence are already
-   verified (Session 81).
-5. Do not regress the GRNDL-1 fix, Chapter 2 save/reload, or the verified
-   pause-ring/equipment/skills flows.
+   ADV.COMBAT screens, RPG-6 loot/insert/salvage (Inventory Full toast is
+   appearing in run15), RPG-8 armor/rune/ability slots. Equipment change and
+   skill allocation persistence were verified in Session 81.
+5. Do not regress the GRNDL-1 fix, Chapter 2 save/reload, the verified
+   pause-ring/equipment/skills flows, or the new exploding-goblin targeting.
 
 If a puzzle or encounter stalls, capture the screen and check the position,
 enemy state, and flags before retrying. Use the smallest failing segment to
@@ -219,19 +281,25 @@ only as development diagnostics, not to advance the campaign.
 
 ## References for debugging
 
-- [Development log](../DEVLOG.md) Sessions 78–86: facing/well dispatch,
+- [Development log](../DEVLOG.md) Sessions 78–90: facing/well dispatch,
   GRNDL-1 thunk fix and boss kill, Chapter 2 RPG checks, Aesir map and timeout
   root cause, Aesir→Docking Bay→Ice Forest route, Ice Forest save/reload,
   Session 83 arena progress, Sessions 84–86 lower arena/red gates, AN-9/AN-10
-  thunk fix and Cyberspace well entry.
+  thunk fix and Cyberspace well entry; Sessions 87–90 Cyberspace tree push,
+  `w02_07` boss/southern arenas, launchpads, final-gauntlet first wave and the
+  autopilot exploding-goblin target fix.
 - [Known issues](KNOWN-ISSUES.md) — AN-8 GRNDL-1 fixed; AN-7 Ice Forest save
-  resolved; AN-9/AN-10 fixed in `iceforest-thunks-20261219`; AN-11 two
-  Cyberspace-entry unregistered calls; guest dispatch watch list and §6 timeout
-  diagnostic.
+  resolved; AN-9/AN-10 fixed in `iceforest-thunks-20261219`; AN-11 Cyberspace
+  calls (`0x823E5140` recurred), AN-12 `0x823E6968` in `w02_07`, AN-13
+  exploding-goblin autopilot ignore fixed; guest dispatch watch list and §6
+  timeout diagnostic.
 - [Archived walkthrough](reference/too-human-walkthrough-retro-game.md) —
   Aesir around lines 365–440; Ice Forest follows; Hall of Heroes around
   lines 312–361.
-- Evidence screenshots: `/tmp/kilo/ch2-run5/run/frame-13343.png`–`frame-13418.png`
+- Evidence screenshots: run15 `/tmp/kilo/ch2-run15/run/frame-4390.png`–`frame-4395.png`
+  (Cyberspace tree fall), `frame-5486.png` (w02_07 entry), `frame-6542.png`
+  (boss arena cleared), `frame-8994.png` (southern arena cleared), and
+  `frame-10136.png` (manual-save state); earlier `/tmp/kilo/ch2-run5/run/frame-13343.png`–`frame-13418.png`
   (Ice Forest transition, save dialog and gameplay); `/tmp/kilo/ch2-run6/run/frame-0016.png`
   (cold-reload gameplay); `/tmp/kilo/ch2-run9/run/frame-10358.png`–`frame-10360.png`
   (confirmation dialog and save confirmation); older Aesir evidence in
@@ -243,8 +311,12 @@ only as development diagnostics, not to advance the campaign.
   `/tmp/kilo/ch2-run9/run/logs/launch-235jz_qz/toohuman.log` (Session 83,
   zero guest faults, 7 unregistered calls). Final run9 state JSON:
   `/tmp/kilo/ch2-run9/player-state-at-close.json`.
-- Snapshots: `toohuman-ch2-iceforest-cyberspace-20261219` (current; cold
-  reload not yet tested), `toohuman-ch2-iceforest-lower-20261219`,
+- Snapshots: `toohuman-ch2-iceforest-w0207-gauntlet-20261220` (current;
+  manual `329e2324…39a2`; cold reload not yet tested),
+  `toohuman-ch2-iceforest-w0207-south-20261220` (autosave `171594c2…7aaa`),
+  `toohuman-ch2-iceforest-w0207-20261220` (autosave `33847c51…af91`),
+  `toohuman-ch2-iceforest-cyberspace-20261219` (reload verified to w02_05
+  checkpoint), `toohuman-ch2-iceforest-lower-20261219`,
   `toohuman-ch2-iceforest-bridge-20261219` (verified run13 reload),
   `toohuman-ch2-iceforest-well-20261217`,
   `toohuman-ch2-iceforest-arena-20261216`,

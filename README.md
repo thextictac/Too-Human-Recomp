@@ -21,16 +21,16 @@ This is a **static recompilation** of the original game, not an emulator and not
 
 **In development. The current campaign run defeated GRNDL-1, completed the
 Chapter 2 Aesir Hub and Docking Bay route, and reached interactive Ice Forest.
-A manual Ice Forest save cold-reloads into playable
-`w02_00_Tree_Forest_c_pers` with zero guest faults. A later run progressed
-through `w02_05_Tree_Forest_pers` to the upper terrace and reached an internal
-arena; its latest manual save is in snapshot
-`~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216` (cold reload
-resumes at `w02_05` start). A newer run fixed the Ice Forest arena/goblin
-thunk calls, cleared the lower arena and red gates, entered the story
-Cyberspace well, and saved in snapshot
-`~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219` (cold reload
-not yet tested).**
+Ice Forest saves cold-reload into playable `w02_00_Tree_Forest_c_pers` and
+`w02_05_Tree_Forest_pers` with zero guest faults. The latest run fixed the
+Ice Forest arena/goblin thunk calls, cleared the lower arena and red gates,
+solved the story-Cyberspace tree push, exited back to `w02_05`, and cleared the
+first `w02_07_Tree_Forest_pers` boss arena, the southern arena (Waster of
+Skulls and Rending Fire), the next launchpad group, and the first
+final-gauntlet wave (`GAME_F_IF_VALKYRIE_PRT2_DONE`). Its latest manual save
+is `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+(cold reload not yet tested); the latest autosave is
+`toohuman-ch2-iceforest-w0207-south-20261220`.**
 
 | Component | Status |
 | --- | --- |
@@ -40,7 +40,7 @@ not yet tested).**
 | Intro / attract video | Working |
 | Start screen | Working |
 | Character creation | Creates and reloads a local save |
-| Campaign | Hall of Heroes playable through GRNDL-1; Chapter 2 Aesir Airport and Hub completed; Ice Forest interactive with manual save and cold reload verified (`w02_00_Tree_Forest_c_pers`). Pause ring, equipment and skill allocation persistence verified. |
+| Campaign | Hall of Heroes playable through GRNDL-1; Chapter 2 Aesir Airport and Hub completed; Ice Forest interactive with saves/cold reload verified (`w02_00`/`w02_05`); progressed through Cyberspace push and `w02_07` boss/southern arenas to the final-gauntlet first wave. Pause ring, equipment and skill allocation persistence verified. |
 | Character rendering | Working, including story cinematic close-ups |
 | Environment rendering | Working through the tested Chapter 1 zones |
 | Performance | 60+ fps at 2x internal resolution on the development machine |
@@ -54,7 +54,11 @@ route leads to the dropship departure cutscene and interactive Ice Forest
 (`w02_00_Tree_Forest_c_pers`). A manual Ice Forest save (SHA-256
 `1579aebdfebde86be5fffddde202c00ef3e4fd630e464c80244e969fc34b2433`) cold-reloaded
 into playable Ice Forest with zero faults; durable snapshot
-`~/.local/share/kilo/toohuman-ch2-iceforest-20261215`. See
+`~/.local/share/kilo/toohuman-ch2-iceforest-20261215`. The current Ice Forest
+run is at `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+(save SHA-256 `329e2324be22c2190548c5097b06e4aba7c17d9840c289abdb4d82f852dd39a2`),
+with fallback autosaves `toohuman-ch2-iceforest-w0207-south-20261220` and
+`toohuman-ch2-iceforest-w0207-20261220`. See
 [PORT.md](PORT.md) for known gaps and
 [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the verification backlog.
 

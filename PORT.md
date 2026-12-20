@@ -241,7 +241,20 @@ the completed route. These checks do not start the game or Xvfb.
   Cyberspace with SHA-256
   `50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`
   (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219`;
-  cold reload not yet tested). Earlier Chapter 2
+  cold reloaded in run15 to the `w02_05` checkpoint at
+  `(-139040,-33322,17770)` and dropped the live well flag until re-entry,
+  confirming AN-6). Sessions 87–90 solved the Cyberspace tree push
+  (`face_toward` + **LB** recenter + **RT**), exited back to `w02_05`, and
+  cleared the first `w02_07_Tree_Forest_pers` boss arena, the southern arena
+  (Waster of Skulls and Rending Fire), the next launchpad group, and the first
+  final-gauntlet wave (`GAME_F_IF_VALKYRIE_PRT2_DONE`). New snapshots:
+  `toohuman-ch2-iceforest-w0207-20261220` (autosave
+  `33847c51…af91`), `toohuman-ch2-iceforest-w0207-south-20261220` (autosave
+  `171594c2…7aaa`), and `toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+  (manual save `329e2324…39a2`; cold reload not yet tested). Run15 logged zero
+  guest faults and two unregistered calls (`0x823E5140` AN-11 recurrence and
+  new `0x823E6968` AN-12). `tools/playtest_autopilot.py` now targets active
+  exploding goblins (`0x82196c70`) instead of ignoring them. Earlier Chapter 2
   cinematics left the prior checkpoint on disk; use the pause ring's SAVE GAME
   after gaining control in a new area and confirm by reloading. The harness
   `save` action can miss the English confirmation dialog in Ice Forest (the

@@ -384,9 +384,10 @@ class Session:
     # ---- combat ----------------------------------------------------------
     # Friendly/companion vts that must never be treated as targets.
     FRIENDLY_VTS = {0x821c6358, 0x821d1588}
-    # Inert "downed"/finisher-state actors that keep residual hp and take no
-    # normal damage (e.g. kneelin copper mechs); ignore so clearing terminates.
-    IGNORE_VTS = {0x82196c70}
+    # 0x82196c70 is ATH1GoblinMeleePawn__Exploding (an active, damageable Ice
+    # Forest arena enemy), not an inert finisher prop; keep it targetable so
+    # gate waves that include it can actually be cleared.
+    IGNORE_VTS = set()
 
     def hostiles(self, radius=4000.0):
         p = self.pos()

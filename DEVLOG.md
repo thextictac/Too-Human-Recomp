@@ -3804,3 +3804,77 @@ AN-9/AN-10 addresses**; two new unregistered calls logged at 11:04:52 during
 Cyberspace entry/transition: `0x823E5140` (vptr `0x820E9380`) and
 `0x823E3CD0` (vptr `0x820E9478`, guest_lr `0x825D26E0`). Tracked as AN-11.
 No further code changes beyond the manifest thunks were needed.
+
+
+## Sessions 87–90 — 2026-12-19/20 (Cyberspace push solved, w02_07 arenas, final-gauntlet wave, autopilot target fix)
+
+**Cyberspace cold reload and tree push (run15).** Reloaded
+`toohuman-ch2-iceforest-cyberspace-20261219` with the
+`port/out/iceforest-thunks-20261219` build. Cold Continue spawned at the
+`w02_05_Tree_Forest_pers` checkpoint `(-139040.11,-33322.45,17769.83)`,
+health 1174, and dropped the live `GAME_F_IF_WELL_1` flag until the well was
+re-entered, confirming AN-6 again. Replayed the platform wave, canyon waves,
+lower arena, second red gate, lower source pad, story well and Cyberspace, and
+picked up the Cyberspace item pillar (`Striking` rune; the HUD later showed
+`Inventory Full`). On the rune pad at `(6459.98,3199.29,-1.58)`, calling
+`face_toward(6016.4,2880.4)` and tapping **LB** to recenter the camera, then
+holding **RT**, produced the push stance, a tree zoom and a white flash
+(frames `4390`–`4392`); the cyan-cracked tree toppled and left a broken stump
+(`frame-4393`–`frame-4395`). **The tree-push puzzle is solved.** No new
+game flag changed (`GAME_F_PRE_CONAN_BRIDGE` was already present from Chapter 1
+and is not the Ice Forest bridge flag). Exiting via the blue basin returned to
+the `w02_05` well platform area.
+
+**Back through w02_05 to w02_07.** From the well platform the next launchpad
+(`(-145027,-32413)` record point) led to the arrival pad at
+`(-142493,-34951,17671)`. Walked the northern deck and circular arena, cleared
+a 6-goblin wave (`0x82103798`), followed the curved bridge into the large inner
+room, cleared its `0x821060c8` / `0x8219dad8` enemies, then stepped onto the
+purple-cross elevator trigger near `(-150338,-44398,17908)`. The lift rose to
+**`w02_07_Tree_Forest_pers`** at `(-150941,-44026,22370)`, health 1192.
+Inside `w02_07`, cleared the first circular-arena grunts and both named bosses:
+**The Cruel Death from the Dark** (`0x82105460`, HP 4004) and **Spine Breaker**
+(`0x8211c230`, HP 3640). Melee only registered reliably when the camera was
+recentered behind the pawn (`LB`) and the pawn faced the target; Death from the
+Dark died to repeated melee combos. Spine Breaker stopped losing HP around
+HP 522 under melee, then took point-blank gun sweeps (`RT` + `ry`/`rx`) down to
+0. Entry autosave `33847c51…` was snapshotted as
+`~/.local/share/kilo/toohuman-ch2-iceforest-w0207-20261220`.
+
+**Southern arenas, launchpads and final-gauntlet wave.** Followed the hub
+walkway nodes to launchpad `(-153997,-53796)` (records store pads ~100 units
+below the walk surface), which teleported to `(-154209,-59372,22319)`. Cleared
+the 13-enemy arena: **Waster of Skulls** (`0x8211c230`, HP 3337), **Rending
+Fire** (`0x8211b1d8`, HP 3640), and grunts (`0x82103798`, `0x821060c8`). After
+the last grunt chase around `(-157085,-63523)`, walked to the next launchpad at
+`(-159087,-62214)` and landed at `(-167723,-59860,23685)`; cleared two
+`0x82104180` (HP 1178/1080) and stepped on launchpad `(-170911,-59156)`, which
+teleported to `(-175555,-58320,22350)` and then `(-176981,-57785,22349)`.
+That landing autosaved `171594c2d7c4eccf7f62ae353e5cad310cff25e9157b5e99edf07c22a7487aaa`
+(snapshot `toohuman-ch2-iceforest-w0207-south-20261220`). Cleared the first
+final-gauntlet wave (8 hostiles including another `0x8211b1d8` HP 3337,
+`0x821060c8` and `0x82103798`), setting
+**`GAME_F_IF_VALKYRIE_PRT2_DONE`**. Followed the hall nodes
+`(-178906,-59286) → (-179369,-59842) → (-179398,-60380) → (-179804,-60919) →
+(-180670,-61457) → (-180712,-61991) → (-180598,-62527) → (-180835,-63065) →
+(-181118,-63603)`, then worked down to the lower corridor and west toward
+`(-182400,-61320,22533)`; no further enemies spawned. Manual pause-ring save
+wrote `329e2324be22c2190548c5097b06e4aba7c17d9840c289abdb4d82f852dd39a2`
+at `(-182415.5,-61274.4,22397.1)` with `GAME_F_IF_VALKYRIE_PRT2_DONE` set;
+snapshot `toohuman-ch2-iceforest-w0207-gauntlet-20261220` (cold reload not
+yet tested). The remaining route continues toward the item obelisk and the
+end-of-path elevator to the next level.
+
+**Autopilot fix.** `tools/playtest_autopilot.py` had `0x82196c70` in
+`IGNORE_VTS`, but that vtable is `ATH1GoblinMeleePawn__Exploding`, an active,
+damageable Ice Forest enemy (not an inert finisher prop). `IGNORE_VTS` is now
+empty so `hostiles()` targets exploding goblins normally; discovered during
+run13 and fixed/tested in run15.
+
+Run15 (10,136+ steps continuing from the Cyberspace save) logged **zero guest
+faults** and two `port-discovery` unregistered calls: AN-11 `0x823E5140`
+recurred once at 03:06:10 (Cyberspace transition), and new `0x823E6968`
+appeared once at 04:48:28 (`guest_lr=0x824E912C`, `r3_vptr=0x82147EB8`),
+tracked as AN-12. No fault followed either call. Manual save via the pause
+ring (**SAVE GAME → A**) was verified by a changed save hash; the harness
+`save` action still reports it cannot verify the English dialog.
