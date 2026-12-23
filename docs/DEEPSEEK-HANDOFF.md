@@ -3,24 +3,31 @@
 ## Resume in Chapter 2 — Ice Forest / `w02_07` (interactive)
 
 Start in the repository root. The latest durable snapshot is
-`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (Bio Engineer,
-LVL 15, health 1228, `Stout Support Rifle of Explosion` Dmg 16 equipped,
-`checkpoint_map w02_07_Tree_Forest_pers`). Manually saved in Session 91 on
-the upper four-cell arena at `(-187474.4,-62499.x,28101)`; save SHA-256
-`10a700062032c9705475c5deba428cf825bdae8001fb028de1f65711275de003`. **Cold
-reload of this manual save is untested.** Expect Continue to spawn at the
-`w02_07` map checkpoint `(-168690,-60048,23663)` (flags/gear kept), not at the
-saved arena position: cold-reloading the previous
-`toohuman-ch2-iceforest-w0207-gauntlet-20261220` manual save did exactly that.
-The checkpoint flags remain `CHK_HALL_OF_HEROS_1..3` + `CHK_ICE_FOREST_1`;
-the upper arena had no new checkpoint, so resuming there after a cold start
-means replaying the southern wave and the east-arm lift `(-178728,-58202)`.
-The previous gauntlet save's cold reload is verified (flags incl.
-`GAME_F_IF_VALKYRIE_PRT2_DONE` kept).
+`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223` (Bio
+Engineer, LVL 15, health 1228, `Stout Support Rifle of Explosion` Dmg 16
+equipped, `checkpoint_map w02_07_Tree_Forest_pers`). Last position before the
+final save was `(-187465.47,-61423.39,28099.23)` in the upper four-cell arena
+(z≈28101). Save written by the pause ring **QUIT GAME → SAVE & QUIT → YES**
+at 13:41:49 local, SHA-256
+`c28e43bcaf566fdca6c2a2131db5c7bf4128bcdbe31cc4f675182b0ab4c4cece` (the
+preceding pause-ring SAVE GAME SHA-256 was `cc052e1c…f7fb75`, and the 07:05
+save `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` was
+`10a70006…de003`). **Cold reload of this final manual save is untested.**
+Expect Continue to spawn at the `w02_07` map checkpoint
+`(-168690,-60048,23663)` (flags/gear kept), not at the saved arena position:
+cold-reloading the previous `toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+manual save did exactly that. The checkpoint flags remain
+`CHK_HALL_OF_HEROS_1..3` + `CHK_ICE_FOREST_1`; the upper arena had no new
+checkpoint, so resuming there after a cold start means replaying the southern
+wave and the east-arm lift `(-178728,-58202)`. The game is closed for now
+(no `toohuman`/`playtest`/`Xvfb` processes running) and the log is at
+`/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log`.
 
 Verified / useful snapshots:
-- `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (current; manual
-  save `10a70006…de003`, untested cold reload, on the four-cell arena)
+- `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223`
+  (current; SAVE & QUIT `c28e43bc…cece`, untested cold reload, upper arena)
+- `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (manual
+  SAVE GAME `10a70006…de003` on the upper arena)
 - `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
   (manual save `329e2324…39a2`; cold-reloaded in run16 to the `w02_07`
   checkpoint, flags retained)

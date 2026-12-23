@@ -3965,7 +3965,13 @@ cannon and ~30×24-poll bursts with the Dmg 16 rifle at the SW arena cell
 kept yaw on the cell bearing (215°) for 18+ bursts while only the distant
 `0x821060c8` (3693) periodically stole auto-aim. One 8-burst window switched
 yaw after the burst where the cell could have died; subsequent tests kept
-holding yaw 215, so destruction is not confirmed. Also tried a full-gauge RB
+holding yaw 215, so destruction is not confirmed. After the 07:05 save, went
+to the SW rim slab itself (221 units from its record XY, directly under the
+red-slit buttress at `(-188215,-62914)`): 4 bursts `RT+ry=32000` (straight-up
+direct fire), then 32 bursts `RT+ry=12000` from the arena side ~1.8 km away,
+plus 8-burst elevation sweeps `ry=3000/6000/10000/16000` from 1 km — still no
+visible break, explosion, flag or checkpoint, though the purple/white tracer
+streaks were clearly crossing the rim structure. Also tried a full-gauge RB
 at the SW cell at ~1 km (no visible event; Ruiner's radius may be too small,
 and the combo ring read 0 there). Hypotheses: (a) elevated target/core needs
 manual aim the current harness doesn't achieve (`RT` shots hit the lower
@@ -3976,13 +3982,25 @@ stops) was therefore not reached. Done in this run: moved from gauntlet
 snapshot through lift to the upper arena, cleared two arena waves, upgraded
 and saved equipment.
 
-**Manual save + snapshot.** Pause ring → SAVE GAME → A → YES wrote
-`TH1_SaveGame0/savegame.txt` (10240 B) and `TH1_UserProfile/savegame.txt` at
-07:05:26 local; save SHA-256
+**Manual saves, final close and snapshot.** Pause ring → SAVE GAME → A → YES
+wrote `TH1_SaveGame0/savegame.txt` (10240 B) and `TH1_UserProfile/savegame.txt`
+at 07:05:26 local; save SHA-256
 `10a700062032c9705475c5deba428cf825bdae8001fb028de1f65711275de003`.
-Profile snapshot:
-`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (player state
-`(-187474,-62499,28101)`, health 1228, LVL 15, Dmg 16 rifle equipped).
+Profile snapshot: `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223`
+(player state `(-187474,-62499,28101)`, health 1228, LVL 15, Dmg 16 rifle
+equipped). Further cell probing (below) was done without a break, then a
+second manual SAVE GAME at 13:39:23 local (SHA-256 `cc052e1c…f7fb75`) and
+finally **pause ring → QUIT GAME → A → "SAVE & QUIT / Are you sure…" → A
+(YES)** at 13:41:49 local wrote the final save SHA-256
+`c28e43bcaf566fdca6c2a2131db5c7bf4128bcdbe31cc4f675182b0ab4c4cece` and
+returned the app to the title logo. The playtest/background session was then
+stopped; `pgrep` confirmed no `toohuman`, `playtest.py session` or `Xvfb`
+processes remain, leaving the PC free. Final snapshot:
+`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223` (same
+profile contents; `player-state-at-save.json` recorded from the last playing
+step at `(-187465.47,-61423.39,28099.23)`, health 1228, flags
+`GAME_F_IF_ARENA_5_DONE`/`GAME_F_IF_VALKYRIE_PRT2_DONE`/`GAME_F_IF_WELL_1`,
+checkpoint flags `CHK_HALL_OF_HEROS_1..3` + `CHK_ICE_FOREST_1`).
 Log: `/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log`, **zero guest
 faults**, five `port-discovery` unregistered calls: AN-11 `0x823E5140` again
 at 05:20:39 (during the first RB press, frame `6832`; later RB at `9707`
