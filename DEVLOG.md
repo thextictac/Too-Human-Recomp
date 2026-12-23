@@ -4124,3 +4124,36 @@ on that path), plus `0x823E6978` already present. Exact minimal ranges added
 to `port/toohuman_manifest.toml` (ends addr+8 each). **Codegen/rebuild not run
 yet** — keep the game closed for the PC's owner and do the regenerate/stage
 build on the next live start.
+
+**4-cell gate + success flag decoded (3rd offline pass).** `SeqCond_Increment`
+is native `CSeqCond_Increment` (getter `0x82863520`, vtable `0x82274bb8`,
+evaluator slot `+0x54` = `0x8293cbc0`; deserializer `0x8293cd58` loads
+increment `+0x80`, counter `+0x78`, threshold `+0x7c`). Evaluation adds
+increment to the linked Int var, stores it, compares against the threshold,
+and emits five outputs in order `<=, >, ==, <, >=` (object offsets
+`+0x1c/+0x44/+0x6c/+0x94/+0xbc`). Master node `1a2eca3d` has increment 1,
+Var0=0, Var1=4 and only the **`==` output** wired (hash `60eb9319`, 18
+targets incl. child sequence `1cd7de03`), so it fires **exactly once on the
+4th cell completion**; increments 5–8 hit `>` and cannot retrigger it.
+`TH1SeqAct_GameFlags c99f99f9` (vtable `0x8216b328`, execute `0x8264f890`;
+input0 sets / input1 clears; record word15 is the enum index) has word15 =
+`0xe3` = **227 = `GAME_F_TROLL_BAY_ROOF_COLLAPSED`** and all child outputs
+target input0, so the roof-crash event **sets `GAME_F_TROLL_BAY_ROOF_COLLAPSED`**
+(visible in `game_flags` telemetry!) — concrete success signal after 4 cells.
+Child success sequence normal path: camera actors `791375e7`
+`(-187957.4,-53242.7,29103.2)` / `6755816f` `(-184600.6,-56279.7,28120.3)`,
+Delay `8bcb0582` → ModifyProperty `1b92df42` → Teleport `28653749` to
+PlayerStart `8bb8a5a2` `(-185261.1,-56353.6,28170.9)`; alternate path
+(`GAME_F_DISABLE_INGAME_MOMENTS` set) teleports to `8d00eb26`
+`(-190628.6,-55856.7,28170.9)`.
+
+**Attack-mask gate.** In `0x8240d360`, at `0x8240d3f4`: `r11 = actor+0x774`
+(destructible accepted attack mask), `r10 = source+0x40` (hitting
+projectile/attack mask), `and. r11,r11,r10`; if zero, damage is zeroed before
+`0x8240dc38`. Ring cells have `+0x774 = 0x3ff`, so any of bits 0–9 passes.
+Native ctor/descriptors don't initialize `source+0x40` (TH1_TRG_Object ctor
+`0x82330160`; slug descriptors `0x8222d228`/`0x8222e098`/`0x8222ea38`), it is
+set at runtime by weapon/attack setup; exact player-slug default mask could
+not be decoded from XEX. So the primary suspect remains camera aim/collision;
+if a visible impact still yields no damage, inspect the projectile/attack
+`+0x40` runtime mask (`& 0x3ff`).

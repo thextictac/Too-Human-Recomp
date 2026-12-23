@@ -290,9 +290,17 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
    **aim-assist target-score modifier** (auto-aim strongly avoids cells; it
    does NOT scale damage). Projectile slugs only damage the cell via a
    `TRG_System` contact of the part proxy (`part+0x60`, box ±128); ring-cell
-   gates pass (`+0x3c0=3`, part `+0x60/+0x64=0`, `+0x774=0x3ff`). Effective gun
-   range is script-driven (~1000 base; Assault ×2.37, Heavy ×2.84), so 3.7k/
-   6.7k shots can't reach; 500 HP takes several Dmg 16/19 hits.
+   gates pass (`+0x3c0=3`, part `+0x60/+0x64=0`, `+0x774=0x3ff`). Gun range is
+   script-driven (~1000 base; Assault ×2.37, Heavy ×2.84), so 3.7k/6.7k shots
+   can't reach; 500 HP takes several Dmg 16/19 hits. **Success flag/trigger
+   decoded (3rd pass):** master `SeqCond_Increment 1a2eca3d` wires only the
+   `==` output (`60eb9319`) with threshold 4, so it fires exactly once on the
+   4th cell completion; `TH1SeqAct_GameFlags c99f99f9` sets
+   **`GAME_F_TROLL_BAY_ROOF_COLLAPSED`** (enum 227) — watch `game_flags` for
+   it after 4 cells; normal teleport goes to `(-185261.1,-56353.6,28170.9)`.
+   Attack-mask gate at `0x8240d3f4`: `(actor+0x774) & (source+0x40)`; ring
+   cells `0x3ff`, player slug runtime `+0x40` not in XEX defaults — if
+   visible impacts still do no damage, inspect that runtime mask.
    Next test: stand **~400–800 units** from a cell, **hold LB + right stick to
    free-look the camera upward until the reticle is visibly on the canister**,
    confirm impacts, then fire several short RT bursts (`tools/
