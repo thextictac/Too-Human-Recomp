@@ -4068,18 +4068,59 @@ c99f99f9`), with Wwise events
 `Play_w02_07_troll_roof_moment_podium_start/impact`. So the destruction and
 4-cell trigger path is intact in the data; exact `SeqCond_Increment`
 `>=`/`==` semantics and the GameFlags payload still to decode.
-`Config/TH1Combat.ini` has `TargetModifierDestructable=10000.0` for weapon
-types 1–19 (scaling units not yet located in code).
 
-**Implication for the failed live cell tests.** A functional 500-HP part with
-a 256-unit hitbox exists at z≈28376; our bursts must have missed that cube
-(our camera stays level and `RT+ry`/auto-aim either went to the far
-`0x821060c8` or the wrong elevation), or the hit never reached the part. Next
-in-game test should use **LB-hold + right-stick free look** to pitch the
-camera/reticle onto the canister, verify visible impact sparks, then fire one
-burst (if `TargetModifierDestructable` multiplies damage, one hit should kill
-the 500-HP cell); alternatively stand on/above the canister and/or jump while
-firing, or test melee/fierce at the cube at the record position. Tools from
-this research: `/tmp/kilo/xex_image.bin` (VA = file+0x82000000),
-`/tmp/kilo/xexdump`, `/tmp/kilo/type_map.tsv`, `/tmp/kilo/skchunk_map.tsv`,
-decompressed packages `/tmp/kilo/aw0207/`, `/tmp/kilo/aw02global/`.
+**Hit/damage routing research (2nd offline pass).** `TargetModifierDestructable
+=10000.0` (`Config/TH1Combat.ini`; per-weapon-type entries 1..19, 0 for None)
+is an **aim-assist target-score modifier**, not a damage multiplier:
+`0x8261ce40` loads the config tables into `ATH1BalderPlayerController`
+(`+0xb00..b90`), `0x8261d380` reads the value and `0x8261d398` stores it at
+`+0xb60`; the config comments define `Total Score = distance + modifiers`, so
++10000 strongly makes auto-aim avoid destructibles. Gunfire damage to a
+destructible only happens through the `TRG_System` contact/overlap pipeline:
+`0x8292a28c` dispatches owner vtable `+0x270` → `0x8240ea28`/`0x8240d360` →
+slot `+0x454` `0x8240dc38`, i.e. a weapon projectile (`ATH1ProjectileAssaultSlug`
+vtable `0x820c4c54`, Heavy `0x820c4cac`, Pistol `0x820c4ce0`) must overlap the
+part proxy (`part+0x60`, box ±128 around the cell center) and resolve through
+`TRG_System`; there is **no separate auto-aim/lock-on damage channel** for
+cells. Ring cells' gates are permissive (`Role +0x3c0=3`, part `+0x60/+0x64=0`,
+`+0x774=0x3ff`, +0x790=500), so 0x8240dc38 passes its role/part/health checks
+once a real contact arrives. Gun range is script-driven: `GunTargetRangeScale`
+is 2.37 (Assault Slug) / 2.84 (Heavy Slug) with a ~1000-unit base suggested by
+live data (enemy at 3693 unaffected, at ~1 km damaged); `TargetRange_Glassgun
+=5000.0` only for Glassgun. Aim/free-aim is UnrealScript state
+(`CTH1BalderPlayerControllerRangedState` vtable `0x820d8f90`,
+`HeavyRangedState` `0x820d909c`, `HeavySlugRangedState` `0x820d90fc`,
+`CTH1BalderPawnAttackRangedState` `0x820c4ad8`, camera-look
+`CTH1BalderPlayerControllerCameraLookState` `0x820d920c`; properties
+`bFreeAimLeft/Right`, `fvFreeAimTarget0/1`, `fvAimLocation0/1`
+`0x821e4184..0x821e42a8`) — the actual LB-hold+RS pitch mapping lives in
+script bytecode not the XEX.
+
+**Corrected implication.** A functional 500-HP part with a 256-unit hitbox
+exists at z≈28376; our bursts missed it: auto-aim never targets cells
+(TargetModifierDestructable), and the camera stayed level while the cube is
+275 above the floor. Next live test: stand ~400–800 units from a cell (well
+inside assault/heavy gun range), **hold LB + right stick to free-look the
+camera upward until the reticle is visibly on the canister**, confirm visible
+impacts, then fire multiple short RT bursts (500 HP needs several Dmg 16/19
+hits; `TargetModifierDestructable` does not scale damage). If impacts land
+but health does not drop, inspect the projectile/attack `TRG_Object` `+0x40`
+attack-mask `& 0x3ff` and the `TRG_System` contact. Tools from this research:
+`/tmp/kilo/xex_image.bin` (VA = file+0x82000000), `/tmp/kilo/xexdump`,
+`/tmp/kilo/type_map.tsv`, `/tmp/kilo/skchunk_map.tsv`, decompressed packages
+`/tmp/kilo/aw0207/`, `/tmp/kilo/aw02global/`.
+
+**AN-14 thunks decoded offline; manifest entries staged.** The three new calls
+are exact 8-byte `addi r3,r3,imm; b target` receiver adjustors sitting in
+codegen gaps, with targets already generated (plus the earlier AN-11/AN-12
+ones, which were also still absent from the manifest):
+`0x823E5140` (`3863ffcc 4bf55c44`, -0x34 → 0x8233AD88),
+`0x823E6968` (`38630080 480efe4c`, +0x80 → 0x824D67B8; owner+0xba4=2 if
+owner+0x39c==2), `0x823E6970` (`38630080 480efe74`, +0x80 → 0x824D67E8;
+sets owner+0xba4=1), `0x823E4828` (`38630094 482537d4`, +0x94 → 0x82638000;
+indexed event/registry bookkeeping), `0x826C1DC8` (`3863fff8 4bffbe3c`, -8 →
+0x826BDC08; observed r4 equals singleton 0x832B9B4C so effectively a no-op
+on that path), plus `0x823E6978` already present. Exact minimal ranges added
+to `port/toohuman_manifest.toml` (ends addr+8 each). **Codegen/rebuild not run
+yet** — keep the game closed for the PC's owner and do the regenerate/stage
+build on the next live start.

@@ -295,6 +295,26 @@ end = 0x823E4E84
 [entrypoint.functions."0x823E6978"]
 end = 0x823E6980
 
+# Run16 offline-decoded receiver-adjustor thunks (DEVLOG Session 91 offline
+# research; AN-11/AN-12/AN-14). Each is an exact 8-byte body
+# `addi r3,r3,imm; b target` sitting in a codegen gap; their tail targets are
+# already generated/registered. Only these exact ranges are registered.
+# 0x823E5140 (AN-11): addi r3,r3,-0x34; b 0x8233AD88.
+[entrypoint.functions."0x823E5140"]
+end = 0x823E5148
+# 0x823E6968 (AN-12): addi r3,r3,0x80; b 0x824D67B8.
+[entrypoint.functions."0x823E6968"]
+end = 0x823E6970
+# 0x823E6970 (AN-14): addi r3,r3,0x80; b 0x824D67E8.
+[entrypoint.functions."0x823E6970"]
+end = 0x823E6978
+# 0x823E4828 (AN-14): addi r3,r3,0x94; b 0x82638000.
+[entrypoint.functions."0x823E4828"]
+end = 0x823E4830
+# 0x826C1DC8 (AN-14): addi r3,r3,-8; b 0x826BDC08.
+[entrypoint.functions."0x826C1DC8"]
+end = 0x826C1DD0
+
 # Virtual-base adjustor thunks called by retail vtables at GRNDL-1 spawn
 # (unregistered-call traps at 0x823E3CD8 and 0x823E1B18; DEVLOG Session 79).
 # Both are 12 bytes: lwz r11,-4(r3); subf r3,r11,r3; b <target>. They sit in

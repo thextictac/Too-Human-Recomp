@@ -286,27 +286,37 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
    `(-178587.5,-61429.4)`, rec6 `(-177368.5,-56221.4)`, rec7
    `(-180230.5,-51684.4)`. The earlier ~77 cannon/rifle bursts (incl. `RT+ry`
    and `ry` sweeps) most likely simply **missed the elevated cube**.
-   Next test: close to ~1-2k from a cell, use **LB-hold + right-stick free
-   look** to pitch the camera onto the canister at the record XY/z, confirm
-   the crosshair is on it and see impact sparks, then fire a short burst
-   (`TargetModifierDestructable=10000.0` in `Config/TH1Combat.ini` may make
-   one hit lethal to the 500-HP part); also try standing/jumping level with
-   the cube or Ruiner inside ~300 with combo >0. If no impact registers,
-   instrument/verify the hit path and `TargetModifierDestructable` scaling.
-   Upper-arena waves spawn at center and chase; the leftover `0x821060c8` at
-   ~3.7 km steals auto-aim (beyond bullet range) — kill it when closer or face
-   away. After 4 cells break: plate crashes, enemies stop, touch the center
-   item obelisk, then take the large red gate to the next section.
+   **2nd-pass findings:** `TargetModifierDestructable=10000.0` is an
+   **aim-assist target-score modifier** (auto-aim strongly avoids cells; it
+   does NOT scale damage). Projectile slugs only damage the cell via a
+   `TRG_System` contact of the part proxy (`part+0x60`, box ±128); ring-cell
+   gates pass (`+0x3c0=3`, part `+0x60/+0x64=0`, `+0x774=0x3ff`). Effective gun
+   range is script-driven (~1000 base; Assault ×2.37, Heavy ×2.84), so 3.7k/
+   6.7k shots can't reach; 500 HP takes several Dmg 16/19 hits.
+   Next test: stand **~400–800 units** from a cell, **hold LB + right stick to
+   free-look the camera upward until the reticle is visibly on the canister**,
+   confirm impacts, then fire several short RT bursts (`tools/
+   playtest_autopilot.py`: `free_look(rx, ry, polls)` and LB `recenter()` are
+   ready). If impacts land but health does not drop, inspect projectile/attack
+   `TRG_Object +0x40 & 0x3ff` attack mask and TRG contact. Upper-arena waves
+   spawn at center and chase; the leftover `0x821060c8` at ~3.7 km steals
+   auto-aim (beyond bullet range) — kill it when closer or face away. After 4
+   cells break: plate crashes, enemies stop, touch the center item obelisk,
+   then take the large red gate to the next section.
 2. **Continue Ice Forest to the end.** After the four-cell arena, follow the
    walkthrough: item obelisk at center → large red gate → green attacker
    groups/bridge → next launchpad/waves → next map. Save and snapshot at each
    autosave/manual save, and record the next map.
-3. **Watch AN-11/AN-12/AN-14.** Disassemble/register `0x823E5140`
-   (vptr `0x820E9380`), `0x823E3CD0` (vptr `0x820E9478`), `0x823E6968`/
-   `0x823E6970` (AN-12; `vptr 0x82147EB8`, slot 49c `0x829C81D8`),
-   `0x823E4828` (`vptr 0x820ED738`, slot 49c `0x823E3420`), and
-   `0x826C1DC8` (`vptr 0x82231F90`, slot 49c `0x826C0420`). AN-9/AN-10 are
-   fixed in `iceforest-thunks-20261219`.
+3. **AN-11/AN-12/AN-14 thunks decoded offline; manifest staged, build pending.**
+   All are exact 8-byte `addi r3,r3,imm; b target` receiver adjustors in
+   codegen gaps with targets already generated: `0x823E5140` (-0x34 →
+   `0x8233AD88`), `0x823E6968` (+0x80 → `0x824D67B8`), `0x823E6970` (+0x80 →
+   `0x824D67E8`), `0x823E4828` (+0x94 → `0x82638000`), `0x826C1DC8` (-8 →
+   `0x826BDC08`). Ranges (end addr+8) are already added to
+   `port/toohuman_manifest.toml`. **Before the next live run:** regenerate
+   codegen (`toohuman_codegen`), reconfigure the preset, build/stage the new
+   runtime (the previous build is `port/out/iceforest-thunks-20261219`).
+   AN-9/AN-10 are already fixed in that build.
 4. **Remaining RPG checks:** RPG-2 equipment damage delta, RPG-4/5 STATS and
    ADV.COMBAT screens, RPG-6 loot/insert/salvage (Inventory Full toast is
    appearing in run15), RPG-8 armor/rune/ability slots. Equipment change and
