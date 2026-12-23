@@ -3,16 +3,27 @@
 ## Resume in Chapter 2 — Ice Forest / `w02_07` (interactive)
 
 Start in the repository root. The latest durable snapshot is
-`~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
-(Bio Engineer, health 1211, `checkpoint_map w02_07_Tree_Forest_pers`). It was
-manually saved near the end of Session 90 at
-`(-182415.5,-61274.4,22397.1)` after clearing the first final-gauntlet wave;
-save SHA-256
-`329e2324be22c2190548c5097b06e4aba7c17d9840c289abdb4d82f852dd39a2`.
-Flags include `GAME_F_IF_WELL_1` and `GAME_F_IF_VALKYRIE_PRT2_DONE`. **Cold
-Continue reload of this manual save has not been tested.**
+`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (Bio Engineer,
+LVL 15, health 1228, `Stout Support Rifle of Explosion` Dmg 16 equipped,
+`checkpoint_map w02_07_Tree_Forest_pers`). Manually saved in Session 91 on
+the upper four-cell arena at `(-187474.4,-62499.x,28101)`; save SHA-256
+`10a700062032c9705475c5deba428cf825bdae8001fb028de1f65711275de003`. **Cold
+reload of this manual save is untested.** Expect Continue to spawn at the
+`w02_07` map checkpoint `(-168690,-60048,23663)` (flags/gear kept), not at the
+saved arena position: cold-reloading the previous
+`toohuman-ch2-iceforest-w0207-gauntlet-20261220` manual save did exactly that.
+The checkpoint flags remain `CHK_HALL_OF_HEROS_1..3` + `CHK_ICE_FOREST_1`;
+the upper arena had no new checkpoint, so resuming there after a cold start
+means replaying the southern wave and the east-arm lift `(-178728,-58202)`.
+The previous gauntlet save's cold reload is verified (flags incl.
+`GAME_F_IF_VALKYRIE_PRT2_DONE` kept).
 
 Verified / useful snapshots:
+- `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (current; manual
+  save `10a70006…de003`, untested cold reload, on the four-cell arena)
+- `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
+  (manual save `329e2324…39a2`; cold-reloaded in run16 to the `w02_07`
+  checkpoint, flags retained)
 - `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-south-20261220`
   (autosave `171594c2d7c4eccf7f62ae353e5cad310cff25e9157b5e99edf07c22a7487aaa`):
   autosaved on landing at `(-176981,-57786,22350)` before the first
@@ -253,19 +264,31 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
 
 ## Next checks
 
-1. **Resume `w0207-gauntlet-20261220`.** Verify cold reload (not yet tested);
-   if it lands cleanly, continue from the lower corridor around
-   `(-182415,-61274,22397)` toward the item obelisk and the elevator at the
-   end of the path. If reload fails, use `w0207-south-20261220` and replay the
-   first final-gauntlet wave.
-2. **Continue Ice Forest to the end.** Clear the remaining waves/halls toward
-   the next level (Death Blow/hall, energy cell, red-gate elevator, four-cell
-   upper arena per the archived walkthrough). Save and snapshot at each
+1. **Resume the four-cell arena (`4cell-20261223`).** The unresolved
+   progression blocker is destroying the eight `0x62e25602` energy cells
+   ringed at radius ≈7000 around `(-184263,-57394)`, z≈28376 (one ring
+   instance at `(-188294.5,-63077.4)`): ~77 Dmg 19 cannon + ~30 Dmg 16 rifle
+   bursts (incl. `RT`+`ry` up-aim/reload cycles) and an RB at 1 km produced no
+   visible break/flag (AN-15). Next steps: get inside ~300 of a cell and test
+   Ruiner with combo >0; verify aim/impacts visually and check for
+   `port-discovery`/faults when hitting the cell; test whether the shot is
+   hitting the elevated core vs the base; disassemble the cell damage/script
+   path if no damage registers. Remember the upper arena waves spawn at the
+   center and chase (health is locked at 1211/1228, so combat cannot kill the
+   pawn); clearing the center wave leaves `0x821060c8` at ~3.7 km which steals
+   auto-aim (out of bullet range) — face away from it or kill it when closer.
+   After 4 cells break: upper plate crashes, enemies stop, touch the center
+   item obelisk, then take the large red gate to the next section.
+2. **Continue Ice Forest to the end.** After the four-cell arena, follow the
+   walkthrough: item obelisk at center → large red gate → green attacker
+   groups/bridge → next launchpad/waves → next map. Save and snapshot at each
    autosave/manual save, and record the next map.
-3. **Watch AN-11/AN-12.** Disassemble/register `0x823E5140` (vptr
-   `0x820E9380`), `0x823E3CD0` (vptr `0x820E9478`), and `0x823E6968`
-   (`guest_lr=0x824E912C`, vptr `0x82147EB8`) if they recur or affect gameplay;
-   AN-9/AN-10 are fixed in `iceforest-thunks-20261219`.
+3. **Watch AN-11/AN-12/AN-14.** Disassemble/register `0x823E5140`
+   (vptr `0x820E9380`), `0x823E3CD0` (vptr `0x820E9478`), `0x823E6968`/
+   `0x823E6970` (AN-12; `vptr 0x82147EB8`, slot 49c `0x829C81D8`),
+   `0x823E4828` (`vptr 0x820ED738`, slot 49c `0x823E3420`), and
+   `0x826C1DC8` (`vptr 0x82231F90`, slot 49c `0x826C0420`). AN-9/AN-10 are
+   fixed in `iceforest-thunks-20261219`.
 4. **Remaining RPG checks:** RPG-2 equipment damage delta, RPG-4/5 STATS and
    ADV.COMBAT screens, RPG-6 loot/insert/salvage (Inventory Full toast is
    appearing in run15), RPG-8 armor/rune/ability slots. Equipment change and

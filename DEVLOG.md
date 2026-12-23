@@ -3880,3 +3880,116 @@ ring (**SAVE GAME → A**) was verified by a changed save hash; the harness
 `save` action still reports it cannot verify the English dialog. Run15 game,
 playtest and keeper processes were stopped and confirmed gone after
 snapshotting.
+
+## Session 91 — 2026-12-23 (w02_07 cold reload, upper-arena lift, weapon swap, Ruiner; cells unresolved)
+
+**Cold reload of the gauntlet snapshot and southern re-clear (run16).**
+Launched `tools/playtest.py session` with `port/out/iceforest-thunks-20261219`
+from `toohuman-ch2-iceforest-w0207-gauntlet-20261220` (`--telemetry
+--lock-health`, output `/tmp/kilo/ch2-run16`). Title flow (logo → START →
+Continue Campaign) loaded the save with health 1211, `checkpoint_map
+w02_07_Tree_Forest_pers` and flags retained (`GAME_F_IF_VALKYRIE_PRT2_DONE`
+present), but the pawn spawned at the map checkpoint
+`(-168690.1,-60048.7,23663)` rather than the saved dead-end
+`(-182415.5,-61274.4,22397.1)` — checkpoint respawn, not the manual save
+position. Cleared the respawned platform pair `0x82104180` and the southern
+landing wave (Rending Fire `0x8211b1d8`, 3× `0x821060c8`, 4× `0x82103798`)
+with melee. The friendly wisp `0x821c6358` (HP 100) correctly stayed
+non-targeted by `FRIENDLY_VTS`.
+
+**Retraced to the east-arm lift.** Walked (no teleport) the hall nodes
+`(-178906,-59286) … (-181118,-63603)`, confirmed the earlier
+`(-182415,-61274)` ledge is a dead-end with no route onward, then walked back
+north along the north arc and east-arm nodes to the lift at
+`(-178728,-58202)`. Stepping onto it rose z 25543 → 27442 → 28105 onto the
+`w02_07` upper level at `(-178667,-58857,28105)`: the four-cell arena of the
+walkthrough, with 19 hostiles listed (`0x82105460` Cruel Death from the Dark,
+`0x8211c230` Spine Breaker, `0x8211b1d8`, `0x821060c8`, `0x82103798`,
+`0x8210eae0`/`0x8219dad8` HP 452).
+
+**Combat mechanics verified in the arena.**
+- `0x8211c230` HP 1060: pure melee was slow/erratic, but aimed `RT` bursts at
+  860 killed it (HP 801 → 57 over 10×24-poll bursts; auto-aim turned to it).
+- `0x8211b1d8` stalled at HP 665 under ordinary melee, then the **Finisher**
+  (LS + RS same direction held, `ly≈30000/ry≈±30000`, polls 14) dropped it
+  665 → 435 at close range.
+- **Ruiner (RB)** finally connected at the center swarm (frame `9707`):
+  one activation did ~1.9-2.0k AoE to every target in radius — `0x82103798`
+  2869→998, another `0x82103798` 3003→1214 (at ~780), `0x82105460`
+  4004→2215 — and depleted the star gauge; it had no effect while the combo
+  ring showed 0.
+- Melee with `face_toward` + **LB** recenter + alternating `ry` flicks finished
+  the weakened center wave: `0x82103798` (998/1214), the `0x82105460` boss
+  (to 0) and a second `0x8211b1d8`; the arena then held only a distant
+  `0x821060c8` (HP 232 at 3693). Gunfire at 3.7 km did not reduce its HP
+  (auto-aim locked it, bullets presumably out of range); at ~1 km an aimed
+  `RT` burst did damage.
+- **Inventory Full** toasts appeared repeatedly at the arena center and SW rim
+  (10/10), blocking pickup of dropped loot cylinders (several green/white item
+  drops visible on the floor).
+
+**Equipment swap works in the live save.** Pause ring → EQUIPMENT (remembered
+highlight; one B backs out one level, so closing the equipment screen takes
+two B presses and the pause ring screenshot must be checked before reading
+`player-state`). The WEAPONS screen lists weapon types down the left column
+(swords, staves, hammers, pistols, rifles, cannons) and the inventory carousel
+along the bottom. Equipped in turn (all showed `EQUIPPED` in the bottom pane
+and changed the model):
+`Engineer's Alloyed Rifle` LVL1 Dmg 1 → `Strong Particle Rifle of Growling`
+LVL8 Dmg 7 → `Stout Mechanized Cannon of Toughness` LVL11 Dmg 19 (Ruiner:
+Jormungand's Passing) → `Stout Support Rifle of Explosion` LVL11 Dmg 16
+(Value 690, Ruiner: Asgard's Fist). Item list included 7 rifles (e.g. `Ancient
+Rifle of Ensnaring` LVL7 Dmg 9, `Strong Alloyed Rifle of Slowing` LVL8 Dmg 6,
+`Willful Hybrid Rifle of Patching` LVL4 Dmg 3) and a `Stout Mechanized Cannon
+of Toughness` LVL11 Dmg 19. Left-column navigation is D-pad Up/Down; Right
+cycles items.
+
+**Energy cells — unresolved.** Recon on `/tmp/kilo/re_w0207` found the eight
+`0x62e25602` records (stride 400, class unchanged) ringed around arena center
+`(-184263,-57394)` at radius ≈6.9-7.05k, z ≈28376 (center offset approx
+`(-188394,-63107,28356)` after yaw; local tuple word36-38 `1024/425/550`,
+word63 `500`, word42-44 `-100/-30/-20`). The hall cell `rec15`
+`(-189141.05,-60078.43,25358.15)` uses the same class with `128/64/64` and
+`174`, co-located with `0x3dc78115/0xc89133a3/0x4eb2c9c1/0xf7b8c776`; arena
+cells have no colocated class records. No `0x63df772e`/`0x6691420f`/`0x247af574`
+hit box or "destroy 4" record exists at arena cells (nearest triggers are
+sector/wave volumes ~900+ away).
+
+Attempted destruction produced **no visible cell break, no new flag and no
+new checkpoint** (still `CHK_ICE_FOREST_1`): 40×24-poll bursts with the Dmg 1
+rifle at the hall cell (plus ~20 melee swings at its drums from the closest
+approach, blocked at ~330 from center); 77×36/40-poll bursts with the Dmg 19
+cannon and ~30×24-poll bursts with the Dmg 16 rifle at the SW arena cell
+`(-188294.5,-63077.4,28376)` from 1.0-1.2 km, including `RT` + `ry=+12000/
++26000` direct up-aimed fire and `RS`-click reload cycles; `face_toward+LB`
+kept yaw on the cell bearing (215°) for 18+ bursts while only the distant
+`0x821060c8` (3693) periodically stole auto-aim. One 8-burst window switched
+yaw after the burst where the cell could have died; subsequent tests kept
+holding yaw 215, so destruction is not confirmed. Also tried a full-gauge RB
+at the SW cell at ~1 km (no visible event; Ruiner's radius may be too small,
+and the combo ring read 0 there). Hypotheses: (a) elevated target/core needs
+manual aim the current harness doesn't achieve (`RT` shots hit the lower
+hull/slope), (b) the cell's durability/damage handling or scripted destruction
+is missing/broken in this build, (c) cells need a different attack (Ruiner
+inside radius / Fierce). The four-cell trigger (upper plate crash, enemy flow
+stops) was therefore not reached. Done in this run: moved from gauntlet
+snapshot through lift to the upper arena, cleared two arena waves, upgraded
+and saved equipment.
+
+**Manual save + snapshot.** Pause ring → SAVE GAME → A → YES wrote
+`TH1_SaveGame0/savegame.txt` (10240 B) and `TH1_UserProfile/savegame.txt` at
+07:05:26 local; save SHA-256
+`10a700062032c9705475c5deba428cf825bdae8001fb028de1f65711275de003`.
+Profile snapshot:
+`~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223` (player state
+`(-187474,-62499,28101)`, health 1228, LVL 15, Dmg 16 rifle equipped).
+Log: `/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log`, **zero guest
+faults**, five `port-discovery` unregistered calls: AN-11 `0x823E5140` again
+at 05:20:39 (during the first RB press, frame `6832`; later RB at `9707`
+applied full Ruiner damage), AN-12 `0x823E6968` at 05:22:25 plus new sibling
+`0x823E6970` at 05:22:24 (`guest_lr=0x825CCA40`, `r3_vptr=0x82147EB8`,
+slot 49c `0x829C81D8`), new `0x823E4828` at 05:49:21 (right after unpausing
+with the new equip; `guest_lr=0x8261C778`, `r3_vptr=0x820ED738`, slot 49c
+`0x823E3420`), and new `0x826C1DC8` at 06:10:26 (during the mech fight;
+`guest_lr=0x8270BB70`, `r3_vptr=0x82231F90`, slot 49c `0x826C0420`, r3
+`0x46273F08`, r4 `0x832B9B4C`, r5 `0x20`). Tracked as AN-14.

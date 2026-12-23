@@ -55,6 +55,18 @@ Most "game bugs" are therefore either (a) **unimplemented guest functions**
   Y Salvage · B Back · RS Zoom · LB Next Page · RB Auto-Salvage`. Evidence:
   `/tmp/kilo/run3_north1.png`, `/tmp/kilo/run3_equip1.png` (1280×720 harness
   captures, Dec 3). This predates the DEVLOG and was not recorded there.
+- **w02_07 cold reload + upper arena + weapon swap (Session 91).**
+  `toohuman-ch2-iceforest-w0207-gauntlet-20261220` cold-reloaded with the
+  iceforest build to the map checkpoint `(-168690,-60048,23663)` (flags kept,
+  including `GAME_F_IF_VALKYRIE_PRT2_DONE`), re-cleared the southern wave, and
+  walked back to the east-arm lift `(-178728,-58202)`, which rose to the
+  four-cell arena `(-178667,-58857,28105)`. Equipping weapons in pause ring →
+  EQUIPMENT worked live (Dmg 1 rifle → Dmg 7 rifle → Dmg 19 cannon → Dmg 16
+  `Stout Support Rifle of Explosion`, LVL 15). **Ruiner (RB)** with a
+  non-zero combo ring did ~1.9-2.0k AoE to multiple enemies (frames `9707`);
+  **Finisher** (LS+RS same direction held) dropped a stalled `0x8211b1d8`
+  665→435. Manual save wrote SHA-256 `10a70006…de003`; snapshot
+  `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223`.
 
 ## 2. Open verification items — RPG / progression (highest priority)
 
@@ -66,11 +78,11 @@ screenshot + save-file diff.
 | ID | Item | Why it matters | How to verify | Status |
 |----|------|----------------|---------------|--------|
 | RPG-1 | Weapon/item list populates | Session 77 confirmed a populated WEAPONS list at Level 7 | See the recorded item names below | `RESOLVED` |
-| RPG-2 | Equipment damage | Equip and persistence verified with two damage-5 items. | Compare health deltas on the same enemy using items with different damage ratings. | `VERIFY` |
+| RPG-2 | Equipment damage | Equip and persistence verified with two damage-5 items. Session 91 equipped Dmg 1→7→19→16 weapons live (model and stat panes updated), but a controlled damage-per-shot comparison on the same enemy was not captured (guns did 75/burst on `0x8211c230` at 860 with Dmg 1; cells unresolved). | Compare health deltas on the same enemy using items with different damage ratings. | `VERIFY` |
 | RPG-3 | SKILLS crash on open | Script recovery allowed two opens, point allocation and cold reload on December 12. List navigation errors still appear in diagnostic mode. | See campaign1 below. | `RESOLVED` |
 | RPG-4 | STATS screen renders and tracks level | Growth feedback | pause ring → STATS (4×Down); compare values across levels | `VERIFY` |
 | RPG-5 | ADV.COMBAT screen renders | Combo/ability UI | pause ring → ADV.COMBAT (5×Down) | `VERIFY` |
-| RPG-6 | Loot pickup + X Insert + Y Salvage + auto-salvage | Inventory lifecycle | Kill enemy with drop, pick up with A, open EQUIPMENT, confirm count/IDs change; try X insert and Y salvage | `VERIFY` |
+| RPG-6 | Loot pickup + X Insert + Y Salvage + auto-salvage | Inventory lifecycle | Kill enemy with drop, pick up with A, open EQUIPMENT, confirm count/IDs change; try X insert and Y salvage. Session 91: drops visible on arena floor but inventory at 10/10 raised **Inventory Full** toasts, so pickup was blocked. | `VERIFY` |
 | RPG-7 | Persistence after save/reload | The equipped Ceremonial Falchion and one point in Idunn’s Touch survived a cold Continue. | See campaign1 below. | `RESOLVED` |
 | RPG-8 | Armor / rune / charm / ability slots | Left-column equipment categories; class build system | Navigate each left-column category; equip in each | `VERIFY` |
 
@@ -91,6 +103,8 @@ screenshot + save-file diff.
 | AN-11 | Two unregistered calls during Cyberspace entry/transition | Run13 (`/tmp/kilo/ch2-run13/run/logs/launch-ozj1ufp9/toohuman.log`, 2026-12-19 11:04:52) logged one each of `0x823E5140` (guest_lr `0x82911454`, vptr `0x820E9380`) and `0x823E3CD0` (guest_lr `0x825D26E0`, vptr `0x820E9478`) at Ice Forest well/Cyberspace cutscene entry. Zero guest faults followed; gameplay and manual save worked. Recurred once in run15 at 03:06:10 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`) with zero faults. Disassemble/register if they recur or affect gameplay. | med | `VERIFY` |
 | AN-12 | One unregistered Ice Forest `w02_07` call (`0x823E6968`) | Run15 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`, line 125909, 2026-12-20 04:48:28) logged one `0x823E6968` call (`guest_lr=0x824E912C`, `guest_sp=0x702AF390`, `r3=0x44650CE0`, `r4=0x832B926C`, `r5=0x1`, `r3_vptr=0x82147EB8`, `vptr_slot_49c=0x829C81D8`) during `w02_07` progression. Zero guest faults followed and the arena cleared. Disassemble/register if it recurs. | low/med | `VERIFY` |
 | AN-13 | Autopilot ignored active exploding goblins (`0x82196c70`) | `playtest_autopilot.IGNORE_VTS` listed `0x82196c70` as an inert finisher prop, but it is `ATH1GoblinMeleePawn__Exploding`, an active damageable Ice Forest arena enemy; waves containing it could not be cleared by `hostiles()`. Fixed in `tools/playtest_autopilot.py` by setting `IGNORE_VTS = set()`; confirmed exploding goblins active in run13 and the fixed file is committed with Sessions 87–90. | high | `FIXED` |
+| AN-14 | Ice Forest upper-arena unregistered calls in run16 | `/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log` (zero guest faults, 5 calls): AN-11 `0x823E5140` recurred 05:20:39 (first RB press; Ruiner still damaged normally later); AN-12 `0x823E6968` recurred 05:22:25 with sibling **`0x823E6970`** at 05:22:24 (`guest_lr=0x825CCA40`, `r3_vptr=0x82147EB8`, slot 49c `0x829C81D8`); new **`0x823E4828`** at 05:49:21 right after unpausing with new gear (`guest_lr=0x8261C778`, `r3_vptr=0x820ED738`, slot 49c `0x823E3420`); new **`0x826C1DC8`** at 06:10:26 during the mech fight (`guest_lr=0x8270BB70`, `r3_vptr=0x82231F90`, slot 49c `0x826C0420`, r3 `0x46273F08`, r4 `0x832B9B4C`, r5 `0x20`). Disassemble/register these ranges; check whether any affect cell/gear/effect behavior. | med | `VERIFY` |
+| AN-15 | **Four-cell arena energy cells not breaking under gunfire** (`w02_07` upper level z≈28105) | 8× `0x62e25602` records ring center `(-184263,-57394)` at radius ≈6.9-7.05k, z≈28376 (durability-like word63=500; no collocated damage/trigger records; hall cell `rec15` at `(-189141,-60078,25358)`). ~77 cannon bursts (Dmg 19), ~30 rifle bursts (Dmg 16) incl. `RT`+`ry=+12000/+26000` up-aim and RS reload cycles at SW cell `(-188294.5,-63077.4)`, plus ~40 Dmg 1 rifle bursts / 20 melee swings at the hall cell (blocked ~330 from center), produced no visible break, flag or `CHK_ICE_FOREST_*` change; RB at 1 km full gauge also produced no visible event. Walkthrough requires 4 of 8 destroyed to stop waves/drop the upper plate. Open: whether elevated core needs aim the harness lacks, or damage/script handling of `0x62e25602` is broken in the recomp. Check the hit/damage code path and look for `port-discovery` during hits; test Ruiner with combo inside ~300 units, or a direct collision at the core. Evidence: `/tmp/kilo/ch2-run16/run/frame-9996.png`, `frame-10065.png`, `frame-10084.png`. | med (gameplay) / low (recomp bug) | `VERIFY` |
 
 ## 4. Guest dispatch watch list
 
