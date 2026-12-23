@@ -4121,9 +4121,22 @@ sets owner+0xba4=1), `0x823E4828` (`38630094 482537d4`, +0x94 → 0x82638000;
 indexed event/registry bookkeeping), `0x826C1DC8` (`3863fff8 4bffbe3c`, -8 →
 0x826BDC08; observed r4 equals singleton 0x832B9B4C so effectively a no-op
 on that path), plus `0x823E6978` already present. Exact minimal ranges added
-to `port/toohuman_manifest.toml` (ends addr+8 each). **Codegen/rebuild not run
-yet** — keep the game closed for the PC's owner and do the regenerate/stage
-build on the next live start.
+to `port/toohuman_manifest.toml` (ends addr+8 each). **Codegen + staged
+build done offline (game stayed closed):** re-ran preset configure in
+`port/out/build/iceforest-thunks-20261219` with explicit
+`-DCMAKE_CXX_COMPILER=$HOME/toolchains/llvm-shim/clang++-20` and
+`-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` (the cache's release-flags entry
+was empty; a first rebuild emitted an unoptimized 254 MB `toohuman` /
+`.ltext` 137 MB — with `-O2` the replicated function `sub_8240DC38` returned
+to the old 0x4de-byte size and the binary back to 141 MB, so any later
+rebuild **must** pass the -O2 release flag explicitly). `toohuman_codegen`
+wrote 14 files/465 unchanged; `toohuman`, `check_guest`, `check_save` rebuilt
+(binary contains `sub_823E5140/6968/6970/4828/826C1DC8` symbols),
+`tools/test_offline.py` 10/10 OK. New staged runtime:
+`port/out/iceforest-thunks-20261223` (`toohuman` SHA-256
+`16ae89223bbf0beb2c8afc017b17eccaf94aeb4480dc188b29c0025da5550a0b`);
+old `iceforest-thunks-20261219` left untouched for fallback. Live
+verification of AN-11/12/14 absence still pending the next session.
 
 **4-cell gate + success flag decoded (3rd offline pass).** `SeqCond_Increment`
 is native `CSeqCond_Increment` (getter `0x82863520`, vtable `0x82274bb8`,

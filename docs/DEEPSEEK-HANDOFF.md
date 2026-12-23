@@ -68,16 +68,24 @@ lower-corridor ramp around `(-182415,-61274,22397)` and snapshotting as
 `/tmp/kilo/ch2-run15` for reference; start a fresh session from the snapshot.
 
 ```bash
-th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220"
+th_profile="$HOME/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223"
 th_session=$(mktemp -d /tmp/toohuman-ch2-iceforest.XXXXXX)
-th_build="$PWD/port/out/iceforest-thunks-20261219"
+th_build="$PWD/port/out/iceforest-thunks-20261223"
 TOOHUMAN_BUILD_DIR="$th_build" SDK_LIB="$th_build" \
   ./tools/playtest.py session "$th_profile" --telemetry --lock-health \
   --output "$th_session/run"
 ```
 
-Use the `iceforest-thunks-20261219` build: it adds the AN-9/AN-10 Ice Forest
-thunk registrations on top of `grndl-fix-20261214` (offline tests 10/10).
+Use the `iceforest-thunks-20261223` build (Session 91 offline): it adds the
+AN-11/AN-12/AN-14 receiver-adjustor thunks (`0x823E5140`, `0x823E6968`,
+`0x823E6970`, `0x823E4828`, `0x826C1DC8`) on top of
+`iceforest-thunks-20261219` (AN-9/AN-10). Staged `toohuman` SHA-256
+`16ae89223bbf0beb2c8afc017b17eccaf94aeb4480dc188b29c0025da5550a0b`; offline
+tests 10/10. Keep the old `iceforest-thunks-20261219` for fallback. If you
+ever reconfigure/rebuild, **explicitly pass
+`-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` and the llvm-shim compilers** —
+an empty release-flags cache produces a 254 MB unoptimized binary (`.ltext`
+137 MB) instead of the correct ~141 MB one.
 `tools/playtest_autopilot.py` now leaves `IGNORE_VTS` empty so active exploding
 goblins (`0x82196c70`) are targeted normally; this fix is committed with the
 Session 87–90 docs. If the manual `w0207-gauntlet` save does not reload
@@ -315,16 +323,17 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
    walkthrough: item obelisk at center → large red gate → green attacker
    groups/bridge → next launchpad/waves → next map. Save and snapshot at each
    autosave/manual save, and record the next map.
-3. **AN-11/AN-12/AN-14 thunks decoded offline; manifest staged, build pending.**
+3. **AN-11/AN-12/AN-14 thunks decoded offline; build staged.**
    All are exact 8-byte `addi r3,r3,imm; b target` receiver adjustors in
    codegen gaps with targets already generated: `0x823E5140` (-0x34 →
    `0x8233AD88`), `0x823E6968` (+0x80 → `0x824D67B8`), `0x823E6970` (+0x80 →
    `0x824D67E8`), `0x823E4828` (+0x94 → `0x82638000`), `0x826C1DC8` (-8 →
    `0x826BDC08`). Ranges (end addr+8) are already added to
-   `port/toohuman_manifest.toml`. **Before the next live run:** regenerate
-   codegen (`toohuman_codegen`), reconfigure the preset, build/stage the new
-   runtime (the previous build is `port/out/iceforest-thunks-20261219`).
-   AN-9/AN-10 are already fixed in that build.
+   `port/toohuman_manifest.toml`. **Offline codegen/rebuild is done:**
+   staged `port/out/iceforest-thunks-20261223` (toohuman SHA
+   `16ae8922…0a0b`), symbols present, offline tests 10/10. Verify zero
+   recurrences during the next live run. AN-9/AN-10 remain fixed in
+   `iceforest-thunks-20261219`; fall back to it only if the new stage fails.
 4. **Remaining RPG checks:** RPG-2 equipment damage delta, RPG-4/5 STATS and
    ADV.COMBAT screens, RPG-6 loot/insert/salvage (Inventory Full toast is
    appearing in run15), RPG-8 armor/rune/ability slots. Equipment change and
@@ -348,7 +357,9 @@ only as development diagnostics, not to advance the campaign.
   autopilot exploding-goblin target fix.
 - [Known issues](KNOWN-ISSUES.md) — AN-8 GRNDL-1 fixed; AN-7 Ice Forest save
   resolved; AN-9/AN-10 fixed in `iceforest-thunks-20261219`; AN-11 Cyberspace
-  calls (`0x823E5140` recurred), AN-12 `0x823E6968` in `w02_07`, AN-13
+  calls (`0x823E5140` recurred), AN-12 `0x823E6968`, AN-14 `0x823E6970`/
+  `0x823E4828`/`0x826C1DC8` registers staged in `iceforest-thunks-20261223`
+  (live verify pending); AN-13
   exploding-goblin autopilot ignore fixed; guest dispatch watch list and §6
   timeout diagnostic.
 - [Archived walkthrough](reference/too-human-walkthrough-retro-game.md) —
