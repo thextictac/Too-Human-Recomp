@@ -271,20 +271,31 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
 
 ## Next checks
 
-1. **Resume the four-cell arena (`4cell-20261223`).** The unresolved
-   progression blocker is destroying the eight `0x62e25602` energy cells
-   ringed at radius ≈7000 around `(-184263,-57394)`, z≈28376 (one ring
-   instance at `(-188294.5,-63077.4)`): ~77 Dmg 19 cannon + ~30 Dmg 16 rifle
-   bursts (incl. `RT`+`ry` up-aim/reload cycles) and an RB at 1 km produced no
-   visible break/flag (AN-15). Next steps: get inside ~300 of a cell and test
-   Ruiner with combo >0; verify aim/impacts visually and check for
-   `port-discovery`/faults when hitting the cell; test whether the shot is
-   hitting the elevated core vs the base; disassemble the cell damage/script
-   path if no damage registers. Remember the upper arena waves spawn at the
-   center and chase (health is locked at 1211/1228, so combat cannot kill the
-   pawn); clearing the center wave leaves `0x821060c8` at ~3.7 km which steals
-   auto-aim (out of bullet range) — face away from it or kill it when closer.
-   After 4 cells break: upper plate crashes, enemies stop, touch the center
+1. **Resume the four-cell arena (`4cell-final-20261223`).** The unresolved
+   progression step is destroying 4 of the 8 ring energy cells (`0x62e25602` =
+   `SK_ChunkTH1DestructableObj` / `ATH1DestructableObj`, health 500). Offline
+   RE after close (see DEVLOG Session 91 "Offline research") confirmed the
+   damage path and 4-cell script are intact: the real hitbox is a **256-unit
+   cube (±128) at the record position (e.g. rec3 `e0c119cd` at
+   `(-188294.5,-63077.4,28376)`, z 28248–28504)**, a canister/pillar around
+   the rim holding up the roof; not the big buttress. Destruction calls death
+   `0x8240d998` → per-cell `USeqEvent_Used` → per-cell interp → master
+   increment threshold 4 → plate crash. All 8: rec0 `(-185429,-50515,28392)`,
+   rec1 `(-189962,-53385,28368)`, rec2 `(-191135.5,-58578.4,28376)`, rec3
+   `(-188294.5,-63077.4)`, rec4 `(-183096.5,-64265.4)`, rec5
+   `(-178587.5,-61429.4)`, rec6 `(-177368.5,-56221.4)`, rec7
+   `(-180230.5,-51684.4)`. The earlier ~77 cannon/rifle bursts (incl. `RT+ry`
+   and `ry` sweeps) most likely simply **missed the elevated cube**.
+   Next test: close to ~1-2k from a cell, use **LB-hold + right-stick free
+   look** to pitch the camera onto the canister at the record XY/z, confirm
+   the crosshair is on it and see impact sparks, then fire a short burst
+   (`TargetModifierDestructable=10000.0` in `Config/TH1Combat.ini` may make
+   one hit lethal to the 500-HP part); also try standing/jumping level with
+   the cube or Ruiner inside ~300 with combo >0. If no impact registers,
+   instrument/verify the hit path and `TargetModifierDestructable` scaling.
+   Upper-arena waves spawn at center and chase; the leftover `0x821060c8` at
+   ~3.7 km steals auto-aim (beyond bullet range) — kill it when closer or face
+   away. After 4 cells break: plate crashes, enemies stop, touch the center
    item obelisk, then take the large red gate to the next section.
 2. **Continue Ice Forest to the end.** After the four-cell arena, follow the
    walkthrough: item obelisk at center → large red gate → green attacker

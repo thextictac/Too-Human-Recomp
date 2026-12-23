@@ -214,7 +214,17 @@ class Session:
         return self.tap("a")
 
     def recenter(self):
-        return self.move(lt=255, polls=6)
+        """Tap LB to snap the follow camera behind the pawn (controls: LB tap)."""
+        return self.move(buttons=["lb"], polls=6)
+
+    def free_look(self, rx=0, ry=0, polls=10):
+        """Hold LB + right stick to free-look the camera (pitch/yaw).
+
+        The on-screen control scheme binds LB-hold + Right Stick to free look;
+        use a positive ry to pitch the camera upward (e.g. toward elevated
+        destructible energy cells). Release LB to return to the follow camera.
+        """
+        return self.move(rx=rx, ry=ry, buttons=["lb"], polls=polls)
 
     def fire(self, polls=90, face_lx=0):
         return self.move(rt=255, lx=face_lx, polls=polls)

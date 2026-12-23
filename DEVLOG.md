@@ -4011,3 +4011,75 @@ with the new equip; `guest_lr=0x8261C778`, `r3_vptr=0x820ED738`, slot 49c
 `0x823E3420`), and new `0x826C1DC8` at 06:10:26 (during the mech fight;
 `guest_lr=0x8270BB70`, `r3_vptr=0x82231F90`, slot 49c `0x826C0420`, r3
 `0x46273F08`, r4 `0x832B9B4C`, r5 `0x20`). Tracked as AN-14.
+
+### Offline research after close — energy cells (2026-12-23, game closed)
+
+Two offline research passes (web walkthroughs + map/XEX RE; game not running)
+explained the four-cell arena and narrowed the failed cell tests to **aim /
+hit routing rather than a missing damage/script path**.
+
+**Walkthrough consensus (four-cell arena).** The energy cells are the large
+cylindrical canisters/pillars holding up the roof, spaced around the outer
+edge/rim of the circular arena (IGN: "large canisters lining the arena";
+Fandom: "power canister type things holding up the roof … around the outer
+edge"). Guns are the stated method ("Shooting them works best, so equip your
+best rifle/pistols" — Freeola; IGN: "shoot and destroy the large canisters");
+no weak point, lock-on trick, weapon class or hit count is mentioned. Destroy
+4 (of 8) → roof/upper plate crashes on the enemies and the flow stops
+(Freeola, TrueAchievements), then the center item obelisk and the large red
+gate. The Death Blow hall cell is a wall-mounted "giant machine along the back
+wall" (melee or guns). No forum reports of cells refusing gunfire; sources:
+walkthrough.freeola.com/game/99261/xbox-360/too-human.html,
+toohuman.fandom.com/wiki/Arenas/_Secret_Areas,
+trueachievements.com/a24534/unstoppable-ice-forest-achievement.
+
+**RE: cell class, hitbox, damage and 4-cell script.** `0x62e25602` resolves to
+`SK_ChunkTH1DestructableObj` (native `ATH1DestructableObj`, class-name getter
+`0x8240aeb0`, factory `0x82410498`, ctor `0x8240c650`, base vtable
+`0x82152488`; LootObj subclass `0x82151f80`, physics subclass `0x82152948`).
+The serialized 400-byte records mirror `TH1DestructableObjResource`:
+`record +0xfc` is **health** (500 for ring + hall cells). Each ring record's
+part array is the paired type-0 blob at D00 `0x1ee57c` (16×0x68): ring cells
+0–7 have **part health 500, AABB ±128** (a ~256-unit cube at the record
+position, i.e. z 28248–28504 centred at 28376 — not the huge buttress), mesh
+`0x08ae4530`, material `0x74a2652d`, flag word +0x20=1; hall rec15 is
+500 HP/±256/mesh `0x404f878a`; lower rec8–11 500 HP/±64; rec12–14 800 HP
+z -256..175.
+`ATH1DestructableObj` vtable: Tick `0x8240d700` (`+0x104`) calls death
+`0x8240d998` (`+0x458`) when actor `+0x790<=0`; part damage
+`0x8240dc38` (`+0x454`) clamps/subtracts from part +0 health and actor
+`+0x790`, fires Destroy/Hit effects and sets flags; `+0x450=0x8240db48`.
+Death `0x8240d998` → `0x82411970` activates attached `CSeqEvent_Used`
+(`USeqEvent_Used`, class 0x82410e10) nodes — confirmed 8 ring cells each own
+one event (record IDs rec0 `2c68a8e9` `(-185429,-50515,28392)`; rec1
+`de55dcb7` `(-189962,-53385,28368)`; rec2 `1eb26234`
+`(-191135.5,-58578.4,28376)`; rec3 `e0c119cd` `(-188294.5,-63077.4,28376)`;
+rec4 `3b5dfdf6` `(-183096.5,-64265.4)`; rec5 `b050fe58`
+`(-178587.5,-61429.4)`; rec6 `d7ec7af4` `(-177368.5,-56221.4)`; rec7
+`1d350130` `(-180230.5,-51684.4)`). Each event drives a per-cell
+`SeqCond_Increment` + Gate → Interp (camera shake/ToggleCombat/etc.), and
+each Interp feeds master `SeqCond_Increment 1a2eca3d` linked to `SeqVar_Int`
+`Var0=0`, `Var1=4` (threshold); 4 increments → master output ToggleCombat,
+all interps/gates, child sequence `1cd7de03` (camera interp `9e18e3cf`,
+camera actor, Delay → ModifyProperty → Teleport, `TH1SeqAct_GameFlags
+c99f99f9`), with Wwise events
+`Play_w02_00_destructable_sheild_generator_personal`,
+`Play_w02_00_destructable_debris_large`, `Stop_w02_00_shield_generator_MED`,
+`Play_w02_07_troll_roof_moment_podium_start/impact`. So the destruction and
+4-cell trigger path is intact in the data; exact `SeqCond_Increment`
+`>=`/`==` semantics and the GameFlags payload still to decode.
+`Config/TH1Combat.ini` has `TargetModifierDestructable=10000.0` for weapon
+types 1–19 (scaling units not yet located in code).
+
+**Implication for the failed live cell tests.** A functional 500-HP part with
+a 256-unit hitbox exists at z≈28376; our bursts must have missed that cube
+(our camera stays level and `RT+ry`/auto-aim either went to the far
+`0x821060c8` or the wrong elevation), or the hit never reached the part. Next
+in-game test should use **LB-hold + right-stick free look** to pitch the
+camera/reticle onto the canister, verify visible impact sparks, then fire one
+burst (if `TargetModifierDestructable` multiplies damage, one hit should kill
+the 500-HP cell); alternatively stand on/above the canister and/or jump while
+firing, or test melee/fierce at the cube at the record position. Tools from
+this research: `/tmp/kilo/xex_image.bin` (VA = file+0x82000000),
+`/tmp/kilo/xexdump`, `/tmp/kilo/type_map.tsv`, `/tmp/kilo/skchunk_map.tsv`,
+decompressed packages `/tmp/kilo/aw0207/`, `/tmp/kilo/aw02global/`.
