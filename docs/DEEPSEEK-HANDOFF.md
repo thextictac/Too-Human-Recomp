@@ -396,3 +396,64 @@ only as development diagnostics, not to advance the campaign.
   `toohuman-ch2-aesir-20261214` (pre-equipment arrival),
   `toohuman-w01_11-grndl-20261214` (fight start),
   `toohuman-w01_11-grndl-fight-20261214` (engaged boss).
+
+## Session 92 live handoff (2026-12-24)
+
+**Current live process:** run18 `/tmp/kilo/ch2-run18/run`, FIFO
+`/tmp/kilo/ch2-run18/stdin`, log `/tmp/kilo/ch2-run18/out.log`; build
+`port/out/iceforest-thunks-20261224` (old cells scan). Player at w02_09
+circular arena center `(-218998,-125635,z31269)` (approx; last roll/data
+after failed save), map `w02_09_Tree_Forest_pers`, LVL 17, HP 1266/1266,
+health lock on, hostiles 0. Center platform has risen and revealed the
+horizontal double-drum energy cell; **cell not yet destroyed**. First landing
+wave is cleared.
+
+**Completed route:** w02_07 four-cell roof collapse + center obelisk + large
+red gate (southwest rim) → bridge → `w02_08_Tree_Forest_pers` → w02_08 main
+path waves + launchpad → upper platform item obelisk → sealed door
+`(-214254,-80169,z29170)` → `w02_arena01` hidden multi-floor arena (floor1 →
+east lift → upper floor → west lift → floor3 → ring route → launchpad → top
+reward room; `GAME_F_IF_ARENA_8_DONE` set) → auto-exit exterior at
+`(-213615,-80064,z29170)` → second w02_08 item obelisk `(-217545,-86816)` →
+bridge/ice tunnel gauntlet → gap jump → `w02_09_Tree_Forest_pers` with
+`CHK_ICE_FOREST_2`.
+
+**Snapshots (under `~/.local/share/kilo/`):**
+- `toohuman-ch2-w0209-start-20261224`: autosave SHA `66d16df1…f4b9` at
+  w02_09 landing; safest fresh-process resume baseline for next session.
+- `toohuman-ch2-w0208-arena8done-20261224`: save SHA `229756e8…e59d`, with
+  `GAME_F_IF_ARENA_8_DONE`.
+- `toohuman-ch2-w0208-bossdone-20261224`: `cdd91a15…1fc06`.
+- `toohuman-ch2-iceforest-afterbridge-20261224`: `b2fd4e6d…13c0c`.
+- `toohuman-ch2-iceforest-4cell-done-20261224`: `d4f00914…91d4` (before
+  center obelisk / arena exit; `GAME_F_TROLL_BAY_ROOF_COLLAPSED`).
+- Earlier baseline `toohuman-ch2-iceforest-4cell-final-20261223`.
+
+**Next steps.**
+1. In w02_09 circular arena, destroy the revealed central energy cell
+   (`RT+ry=32000` hold from a clear line; cell is horizontal double-drum at
+   ~`(-21899x,-1256xx,z~3127x)`). Watch for incoming waves; Ruiner/melee
+   cleared earlier waves quickly. Destroying it slightly lowers the large
+   pillar across the area; then follow guide: more waves, next launchpad/new
+   platforms, destroy cells there to lower pillar fully, bridge gauntlet,
+   Cyberspace well/push/lift sequence. w02_09 cells (0x62e25602) are at
+   `(-225014.8,-141555.5,31195)`, `(-215904.1,-149932.5,31195)`,
+   `(-215729.1,-147846.5,31195)`, `(-207628.6,-156486.9,29835)`,
+   `(-207374.6,-135662,31191)`, `(-210137.6,-138685,31191)`,
+   `(-203082,-135789.5,28171)`, `(-204837.9,-156697,29835)`,
+   `(-211079.5,-141129,28171)`, `(-204865.4,-140748.5,31167)`,
+   `(-209770.4,-159779.5,29811)`, `(-225710.4,-144774.5,31143)`.
+   Launchpads in w02_09 D01 are listed in `/tmp/kilo/aw0209/` package scans.
+2. After w02_09, continue Ice Forest to its end (walkthrough around lines
+   625–753 then Hod sequence), saving/snapshotting at each autosave.
+3. Validate `iceforest-thunks-20261224b` cells telemetry in a fresh process
+   when convenient; run18 build's `cells` is empty.
+4. Do not press A on the SAVE & QUIT dialog left by failed `s.save()`; B
+   cancels. `s.save()` at w02_09 center failed once with "could not find Save
+   Game on pause ring". Right-stick alone is melee; `LT+RS` triggers
+   Slaughtering Fist; use `LB+RS` for free-look camera.
+5. Evidence/screenshots live in `/tmp/kilo/ch2-run18/`; key frames:
+   `frame-19209.png` (arena center cell raised), `frame-19214.png` (current
+   arena view), `w0208_circle_center.png`, `w0209_centercell_b1.png`.
+   Extracted w02_09 packages are in `/tmp/kilo/aw0209/`; hidden arena01
+   packages in `/tmp/kilo/aw02arena01/`.

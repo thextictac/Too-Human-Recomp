@@ -168,6 +168,10 @@ class Session:
             pass
         return screenshot
 
+    def cells(self):
+        """Destructible actors (energy cells) reported by the telemetry build."""
+        return self.player().get("cells") or []
+
     def flag_count(self):
         try:
             return int(self.player().get("flag_count"))

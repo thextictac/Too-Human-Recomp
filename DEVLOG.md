@@ -4170,3 +4170,111 @@ set at runtime by weapon/attack setup; exact player-slug default mask could
 not be decoded from XEX. So the primary suspect remains camera aim/collision;
 if a visible impact still yields no damage, inspect the projectile/attack
 `+0x40` runtime mask (`& 0x3ff`).
+
+## Session 92 — Ice Forest live run: roof arena, w02_08, hidden arena, w02_09 (2026-12-24)
+
+**Live run18** uses staged build `port/out/iceforest-thunks-20261224` (first
+`CellsJson` extension only; its engine pawn-list scan returns `cells: []`).
+The expanded manager-based `CellsJson` build `iceforest-thunks-20261224b`
+(toohuman SHA `219bf388…e97877`) is staged but **not yet live-validated**.
+Run18 session dir `/tmp/kilo/ch2-run18/run`, FIFO
+`/tmp/kilo/ch2-run18/stdin`, harness log `/tmp/kilo/ch2-run18/out.log`.
+Health lock was active; player finished at LVL 17 / HP 1266.
+
+**Arena control corrections (live).**
+- **LT is not free-look.** `LT partial + right stick up` triggered
+  `Slaughtering Fist` and locked targeting/camera. `LB+right stick` is the
+  camera free-look chord (`ry>0` pitched the camera up); right-stick alone
+  performs melee/attack flicks. LB recenter only works cleanly when the pawn
+  is stationary; issuing `face` while coasting from movement makes it circle.
+- Successful roof-cell recipe: stand on the arena floor with the cell
+  unobstructed (kill visible enemies so they do not steal aim), face the cell
+  xy, recenter, then hold **`RT=255, ry=32000` for ~320 polls**. Confirmed
+  destroyed drums for `rec5`, `rec4`, `rec3`; `GAME_F_TROLL_BAY_ROOF_COLLAPSED`
+  fired immediately after `rec3`, so a fourth earlier cell (likely `rec6`) was
+  also destroyed. The huge horizontal cylindrical drums are the cells; the
+  vertical orange-ringed towers are background/buttresses.
+- `RB` (Ruiner) is highly effective against grouped weak enemies and armored
+  `0x821060c8` (typically ~600–900 AoE, depleted then recharged via kills).
+  `0x821060c8` and blade `0x82197658` need right-stick melee flicks up close
+  once gunfire stops damaging them. Spider/boss `0x82105460` died to repeated
+  right-stick melee loops (`s.melee(n=3..4)`).
+
+**Completed progression.**
+- Roof collapse teleported player to `(-190295,-56015,28088)`; center item
+  obelisk touched (drops: `Myomer Reticulation Mask of Ventilation`, `Silver
+  Skull Staff of Effectiveness`; inventory full so not picked up). **Large red
+  gate / exit is on the southwest rim**, not the inner platform. Follow the
+  outer rim to path nodes around `(-190800,-60825)` → `(-191488,-61150)` →
+  `(-191837,-61334)` onto the bridge; continued via w02_07 nodes 18..164.
+- Crossed into `w02_08_Tree_Forest_pers` at `(-198072,-64264,27797)`
+  (autosave `b2fd4e6d…13c0c`). Cleared w02_08 main-path waves: 12 grunts → 9
+  grunts → 3 blade dark elves → 7 grunts → spider boss `0x82105460` (4963 HP)
+  + grunts at launchpad. Stepped on launchpad `(-209520,-72400)` and landed
+  on upper platform `(-213487,-75120,29164)`.
+- Upper platform: cleared 3 enemies, touched item obelisk at
+  `(-214654,-76440,29292)` (drops; inventory full), cleared path waves (14
+  grunts at node68; 5 including boss at red gate; 16 more after crossing red
+  gate). Found hidden-room entrance: sealed metal door with **A prompt** at
+  `(-214254,-80169,z29170)`; tap A faded to hidden instanced arena at
+  `(-204423,222315,30086)` (map stays `w02_08`, coordinates y≈+222k are dynamic
+  arena space).
+- Hidden arena is **`w02_arena01`**, a multi-floor wave minidungeon (not a
+  floor-level roof puzzle):
+  - 7 elevated `e2d34920` spawners at z≈34720 are not shootable from below;
+    cells on the floor are irrelevant/upper-tier props.
+  - Cleared floor1 waves, then stepped on east lift `(-193992,222181)` to
+    upper floor z≈34356. Cleared two upper waves (including `0x820f96d0`,
+    `0x821060c8`); west lift `(-202432,222218)` then auto-rose to floor3
+    z≈38812.
+  - Cleared floor3 waves (17 weak grunts, then mixed `0x82103798` /
+    `0x821060c8` / `0x820f8150` / `0x821004b0` / `0x820f96d0`; ~47+ loops).
+    Floor3 launchpad is at `(-200759,224878,z38826)`; reaching it requires
+    walking the outer ring (direct path blocked by launchpad enclosure wall)
+    around via nodes 102→…→56→…→67→pad. Pad arcs to top floor
+    `(-201989,223041,40231)`.
+  - Top floor bridge from `(-201923,222468)` heads east to reward room; wave
+    of `0x82105460` (5168) + 2×`0x82103798` + `0x8219e498` cleared. Reward
+    obelisks at x≈-191.5k..-191.0k, y≈221.9k..222.9k, z≈40320–40360; touch
+    center obelisk (auto-saved). **`GAME_F_IF_ARENA_8_DONE`** is now set.
+  - Return/exit: walking west to the spawn/bridge area near
+    `(-204770,222351)` auto-teleported outside to w02_08 near the door
+    `(-213615,-80064,29170)`. (Top bridge has a hole near x≈-196.4k that
+    drops back to floor; taking a shortcut north-east after node198 dropped
+    us to floor1.)
+  - Snapshot after completion: `toohuman-ch2-w0208-arena8done-20261224`,
+    save SHA `229756e8…e59d`.
+- Resumed main path: second w02_08 item obelisk at
+  `(-217545,-86816,z29139)` (top marker `(-217533,-86735,29283)`; prompt
+  base is the lower coordinate). Followed nodes 64 → 81 → 82 → 84 → 83 into
+  the ice-tunnel bridge and up the ramp; cleared wave at node81 (17 grunts),
+  node84/83 (29 enemies incl. `0x82196c70`/`0x82103798`), four `0x82103798`
+  elites at nodes 91/90, and the exit squad at tunnel mouth. Jumping across
+  the gap past node90 at `(-218586,-122071)` triggered
+  **`w02_09_Tree_Forest_pers`**; **`CHK_ICE_FOREST_2`** added, autosave
+  `66d16df1…f4b9`. Snapshot `toohuman-ch2-w0209-start-20261224`.
+- w02_09 progress: cleared first landing wave (11 grunts) around node53
+  `(-218983,-122786)`; walked to circular arena center
+  `(-218998,-125635,z31269)`, where the center platform rose and revealed the
+  horizontal double-drum energy cell. No hostiles currently spawned; cell not
+  yet destroyed. Video evidence: `/tmp/kilo/ch2-run18/run/frame-19209.png`,
+  `frame-19214.png`; current screenshots
+  `/tmp/kilo/ch2-run18/w0209_circle_center.png`,
+  `/tmp/kilo/ch2-run18/w0209_centercell_b1.png`.
+- Manual-save caveat: run18 loaded old `SAVE_CONFIRMATION` pattern. At
+  w02_09 center `s.save()` returned `could not find Save Game on pause ring`
+  and left the **SAVE & QUIT** dialog open; never press A on that dialog.
+  B cancelled it. Earlier manual saves at w02_07/w02_08 succeeded after
+  `s.save()` + `A`; the patched `SAVE_CONFIRMATION` on disk applies only to
+  new processes.
+
+**Snapshots created this session (profile dirs under
+`~/.local/share/kilo/`; savegame SHA-256):**
+- `toohuman-ch2-iceforest-4cell-done-20261224` — `d4f00914…91d4` (before
+  center obelisk; roof collapse set)
+- `toohuman-ch2-iceforest-afterbridge-20261224` — `b2fd4e6d…13c0c`
+- `toohuman-ch2-w0208-bossdone-20261224` — `cdd91a15…1fc06`
+- `toohuman-ch2-w0208-arena8done-20261224` — `229756e8…e59d` (includes
+  `GAME_F_IF_ARENA_8_DONE`, exterior return position)
+- `toohuman-ch2-w0209-start-20261224` — `66d16df1…f4b9` (autosave with
+  `CHK_ICE_FOREST_2`, w02_09 landing)

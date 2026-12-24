@@ -459,3 +459,32 @@ Across 298 steps including another successful Equip with no override, the
 runner reported zero guest faults and zero unregistered calls. No live
 call counter was installed for the +0x6DC slot, so its exact hit is unproven.
 All five offline tests passed.
+
+## Session 92 live observations (2026-12-24)
+
+- **Pause-ring Save Game selection/verification is location-dependent.**
+  On run18 (old process, old `SAVE_CONFIRMATION` pattern) manual `s.save()`
+  succeeded at w02_08 checkpoints and after the four-cell arena, but at the
+  w02_09 circular arena center it reported `could not find Save Game on pause
+  ring` and left the **SAVE & QUIT** confirmation (`Are you sure you would
+  like to save & quit?`) open. Pressing A there would quit to title; B safely
+  cancels. Do not auto-confirm after a failed `s.save()` without capturing the
+  screen. New processes load the patched `SAVE_CONFIRMATION` signature.
+- **`CellsJson` telemetry in run18 is empty.** Run18 used
+  `iceforest-thunks-20261224`, whose cell scan only walks the engine pawn
+  list; all cells returned `[]`. `iceforest-thunks-20261224b` has the
+  manager-based scan (pending/categories) but has not been validated live.
+- **`face`/`_turn` is unsafe while the pawn is sliding/coasting.** After
+  movement, `face` can make the pawn circle because native steering fights
+  the forced yaw; recenter + camera free-look (`LB+right stick`) is safer for
+  inspection. Right-stick alone is attack, and `LT+right stick` triggers
+  `Slaughtering Fist`/targeting lock (do not use for camera).
+- **Hidden arena `w02_arena01` instancing.** Entered via the sealed wall at
+  w02_08 `(-214254,-80169,z29170)`; the arena runs at positive Y (~222k)
+  under the same `w02_08_Tree_Forest_pers` map name and is stored in separate
+  `w02_arena01_*` packages. The seven z≈34720 energy-cell spawners are
+  upper-tier props, not shootable from the floor; progression is
+  floor-clearing → lifts → launchpad → top reward room. Exiting near the
+  arena spawn bridge auto-returns outside to `(-213615,-80064,29170)`.
+- **Save & Quit dialog caution.** A failed `s.save()` can sit on the SAVE &
+  QUIT prompt; always B-cancel it before issuing gameplay inputs.

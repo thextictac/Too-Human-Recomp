@@ -226,6 +226,90 @@ std::string toohuman::ActorsJson(uint8_t* base, uint32_t engine, uint32_t player
   return out;
 }
 
+std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
+  // ATH1DestructableObj actors (energy cells) keep resource health at +0x790
+  // instead of the pawn layout. They live in the world object manager's
+  // category arrays (engine+0x54 -> mgr+0x30+cat*0x18), not in the pawn-only
+  // engine+0x12c TArray. Log them separately so hostiles() never targets them.
+  constexpr std::array<uint32_t, 8> kVtables = {
+      0x82152488,  // ATH1DestructableObj
+      0x82151f80,  // loot subclass
+      0x82152948,  // physics subclass
+      0x821532b0,
+      0x82152df0,
+      0x82170d28,
+      0x821711d0,
+      0x82171678,
+  };
+  constexpr uint32_t kHealth770 = 0x790;
+  constexpr uint32_t kMask774 = 0x774;
+  std::string out = "[";
+  int count = 0;
+  uint32_t seen[32] = {};
+  auto emit = [&](uint32_t ptr) {
+    for (int i = 0; i < count; ++i) {
+      if (seen[i] == ptr) {
+        return;
+      }
+    }
+    if (count >= 32 || !ReadableGameRange(base, ptr, 0x798)) {
+      return;
+    }
+    const auto vt = REX_LOAD_U32(ptr);
+    bool known = false;
+    for (const auto candidate : kVtables) {
+      known = known || vt == candidate;
+    }
+    if (!known) {
+      return;
+    }
+    const auto fx = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition));
+    const auto fy = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 4));
+    const auto fz = std::bit_cast<float>(REX_LOAD_U32(ptr + kPosition + 8));
+    if (!std::isfinite(fx) || !std::isfinite(fy) || !std::isfinite(fz) ||
+        std::fabs(fx) > 1e7f || std::fabs(fy) > 1e7f || std::fabs(fz) > 1e7f) {
+      return;
+    }
+    const auto hp = std::bit_cast<int32_t>(REX_LOAD_U32(ptr + kHealth770));
+    if (hp < -100 || hp > 1000000) {
+      return;
+    }
+    if (count > 0) {
+      out += ",";
+    }
+    seen[count] = ptr;
+    ++count;
+    out += fmt::format("{{\"x\":{},\"y\":{},\"z\":{},\"hp\":{},\"vt\":{},\"ptr\":{},"
+                       "\"mask\":{},\"hp840\":{}}}",
+                       fx, fy, fz, hp, vt, ptr,
+                       REX_LOAD_U32(ptr + kMask774),
+                       REX_LOAD_U32(ptr + kHealth));
+  };
+  auto scan = [&](uint32_t data, uint32_t num) {
+    if (!num || num > 256 || !ReadableGameRange(base, data, num * 4)) {
+      return;
+    }
+    for (uint32_t i = 0; i < num && count < 32; ++i) {
+      emit(REX_LOAD_U32(data + i * 4));
+    }
+  };
+  if (!ReadableGameRange(base, engine, 0x140)) {
+    return "[]";
+  }
+  const auto pawn_list = REX_LOAD_U32(engine + 0x12c);
+  scan(pawn_list, ActorSlots(base, engine));
+  const auto manager = REX_LOAD_U32(engine + 0x54);
+  if (ReadableGameRange(base, manager, 0x3d0)) {
+    scan(REX_LOAD_U32(manager + 0x3c0), REX_LOAD_U32(manager + 0x3c4));
+    for (uint32_t category = 0; category <= 10 && count < 32; ++category) {
+      const auto entry = manager + 0x30 + category * 0x18;
+      scan(REX_LOAD_U32(entry), REX_LOAD_U32(entry + 4));
+    }
+  }
+  out += "]";
+  return out;
+}
+
 void toohuman::ApplyPoseCommand(uint8_t* base, uint32_t pawn, std::string line) {
   for (auto& ch : line) {
     if (ch == ',') {
@@ -410,16 +494,17 @@ class PlaytestState {
     const auto map = CheckpointMap(base, character);
     const auto yaw = (REX_LOAD_U32(pawn + kYaw) & 0xffff) * (360.0 / 65536);
     const auto actors = toohuman::ActorsJson(base, REX_LOAD_U32(kGameEngine), pawn);
+    const auto cells = toohuman::CellsJson(base, REX_LOAD_U32(kGameEngine));
     Publish(fmt::format("{{\"version\":1,\"sequence\":{},\"status\":\"{}\","
                         "\"pawn\":{},\"position\":{},\"yaw_deg\":{},\"health\":{},\"max_health\":{},"
                         "\"damage_events\":{},\"game_flags\":{},\"checkpoint_flags\":{},"
-                        "\"checkpoint_map\":{},\"health_lock_active\":{},\"actors\":{}}}\n",
+                        "\"checkpoint_map\":{},\"health_lock_active\":{},\"actors\":{},\"cells\":{}}}\n",
                         sequence_ + 1, health <= 0 && max_health > 0 ? "dead" : "playing",
                         pawn, position, yaw, health, max_health,
                         damage_events_, ActiveFlags(base, character, kStoryFlags, game_flags_),
                         ActiveFlags(base, character, kCheckpointFlags, checkpoint_flags_),
                         map.empty() ? "null" : fmt::format("\"{}\"", map), protected_player,
-                        actors));
+                        actors, cells));
   }
 
  private:
