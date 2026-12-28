@@ -227,6 +227,16 @@ def path_setting(name, default):
     return Path(os.environ.get(name, default)).expanduser().resolve()
 
 
+def runtime_paths():
+    repo = Path(__file__).resolve().parents[1]
+    rom_checkout = Path.home() / "Desktop/Coding/Roms/Too Human"
+    release = Path("port/out/build/linux-amd64-release")
+    checkout = repo if (repo / release / "toohuman").is_file() else rom_checkout
+    return (path_setting("TOOHUMAN_BUILD_DIR", checkout / release),
+            path_setting("TOOHUMAN_GAME_DATA_ROOT", checkout / "extracted"),
+            path_setting("TOOHUMAN_USER_DATA_ROOT", checkout / "port/userdata"))
+
+
 def file_digest(path):
     with path.open("rb") as source:
         return hashlib.file_digest(source, "sha256").hexdigest()
@@ -479,13 +489,7 @@ def main():
     if boot_timeout <= 0:
         parser.error("TOOHUMAN_BOOT_TIMEOUT must be a positive integer")
 
-    repo = Path(__file__).resolve().parents[1]
-    rom_checkout = Path.home() / "Desktop/Coding/Roms/Too Human"
-    release = Path("port/out/build/linux-amd64-release")
-    default_checkout = repo if (repo / release / "toohuman").is_file() else rom_checkout
-    build = path_setting("TOOHUMAN_BUILD_DIR", default_checkout / release)
-    game_data = path_setting("TOOHUMAN_GAME_DATA_ROOT", default_checkout / "extracted")
-    user_data = path_setting("TOOHUMAN_USER_DATA_ROOT", default_checkout / "port/userdata")
+    build, game_data, user_data = runtime_paths()
     if not (game_data / "default.xex").is_file():
         parser.error(f"default.xex missing in {game_data}")
     if not os.access(build / "toohuman", os.X_OK):

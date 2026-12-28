@@ -1,6 +1,80 @@
 # DeepSeek campaign handoff
 
-## Resume in Chapter 2 — Ice Forest / `w02_07` (interactive)
+## Resume from the Ice Forest stair save (runs 23–28, December 27)
+
+The game is closed. Start a fresh copy only when asked to resume.
+Use the [campaign tools](CAMPAIGN-TOOLS.md) to inspect recorded runs,
+start a copied session with one command or preserve a verified snapshot.
+The [quickstart](PLAYTEST-QUICKSTART.md) also covers manual startup.
+Set these variables from the repository root. The staged build includes the run 23 callback and the new
+cell scan. It passed offline checks and still needs a live gameplay check.
+
+```bash
+th_profile="$HOME/.local/share/kilo/toohuman-ch2-w12-stair-save-20261226"
+th_build="$PWD/port/out/iceforest-20261227"
+```
+
+- The stair snapshot matches run 26's campaign file. SHA-256 is
+  `37591535c9461a646cb89e9b259f40d08581e087ec93d6a60f231cf581b00614`.
+  `check_save` passed with 10,888 used bytes. Runs 27 and 28 both loaded this
+  profile with 1,321 HP near `(-156550,-152650,34212)`. The checkpoint field
+  still says `w02_11_Tree_Forest_pers`. The stairs and the upper arena are
+  farther along than the reload position. Ignore inherited `out.log` and
+  `player-state-at-close.json` inside the profile. Use the new run's telemetry.
+- The fallback `toohuman-ch2-w0212-north-save-20261226` matches run 23
+  (`5cab6933…c63d0f`, 10,608 used bytes). Run 26 loaded it at 1,303 HP.
+  The earlier gate-open snapshot already reloaded in runs 21–23.
+- Run 28's last campaign write was at 03:24, well before the upper arena.
+  Inputs ended at 06:01, the launcher reported exit -9 at 12:58, and
+  `summary.json` showed zero guest faults and no unregistered calls.
+  The last telemetry at `(-167228,-202494,55632)` is useful for diagnosis.
+  It is not a saved resume point.
+
+### Reproduce the first four damage events
+
+Check the current floor before moving. Run 28's `steps.jsonl` has large
+position changes at steps 706, 2053 and 2235. Inspect those transitions
+visually. The route file omits development turns and teleports, so replay
+alone cannot establish a continuous walking route.
+
+At the upper circular platform, compare a fresh frame with
+`/tmp/kilo/ch2-run23/run/frame-5369.png`. Use the following commands from
+the quickstart session. `track` uses the development yaw command, then an
+LB tap and a 30-poll RT burst. It checks the same actor pointer on each
+sample and stops on the first observed HP drop. A nonzero exit means damage
+was unconfirmed. Inspect the frame and height before another attempt.
+
+```bash
+python3 tools/playtest_autopilot.py --base "$BASE" nearby
+python3 tools/playtest_autopilot.py --base "$BASE" track 0x821ab850 --rounds 20
+python3 tools/playtest_autopilot.py --base "$BASE" shot --fresh
+```
+
+Run 23 recorded these four drops in `/tmp/kilo/ch2-run23/run/steps.jsonl`.
+The actor moved to a lower level each time. These positions are observations
+for comparing floors, not movement commands.
+
+| Step | Player XYZ | Target HP |
+| --- | --- | --- |
+| 5369 | -167241, -202489, 55632 | 26719 → 25384 |
+| 6130 | -167297, -202262, 54256 | 25384 → 24049 |
+| 6960 | -166832, -200979, 52915 | 24049 → 22714 |
+| 7780 | -166633, -200268, 51172 | 22714 → 21379 |
+
+Both damage words stayed zero throughout those drops. Do not filter the
+actor out on that basis. In run 28 the actor had 28,930 HP throughout.
+At steps 3421–3440 yaw stayed at 114.3° while the actor changed sides.
+Watch the HP delta, vertical offset and new position before pursuing it.
+The next damage phase after the fourth drop is unresolved. At the lower
+floor (Z ≈ 49104), inspect `nearby --radius 8000` and get a fresh frame.
+Run 23's actor settled near `(-168363,-197778,49110)` with 21,379 HP.
+Frame 9602 shows it against a wall even with the player about 112 units
+away. Check the other enemies and any destructibles before repeating fire.
+The one unregistered call at `0x824D6DD0` occurred between steps 9069 and
+9070 by frame timestamps. Check for recurrence on the staged build. Its
+relationship to progression is unknown.
+
+## Historical resume notes — `w02_07` (pre-w02_09; Sessions 83–92)
 
 Start in the repository root. The latest durable snapshot is
 `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223` (Bio

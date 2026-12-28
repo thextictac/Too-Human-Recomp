@@ -7,11 +7,9 @@ route can be played by world coordinates instead of blind stick guesses.
 
 Movement model
 --------------
-Input is camera-relative, and the follow camera drifts. Each navigation cycle
-we re-measure the world-space response of the two stick axes (+lx and +ly) by
-differential probing, build the 2x2 basis that maps stick->world, invert it to
-aim a stick vector at the target, and commit a burst. Progress is checked every
-cycle; a stall triggers recovery (strafe, then a jump-forward, then backpedal).
+Input is camera-relative. Probe both axes, reuse the measured response while
+the pawn makes progress, and recalibrate after camera drift or a speed change.
+A stalled leg has two recovery attempts before returning control to the caller.
 
 The autopilot only *walks* the level. Teleport is provided for emergency
 un-sticking, not for skipping content, so encounters/cutscenes/transitions
@@ -58,6 +56,7 @@ class Session:
         self.fifo = Path(fifo)
         self.out = Path(out)
         self._fh = None
+        self._last_drive = None
 
     # ---- IO plumbing -----------------------------------------------------
     @staticmethod
@@ -95,6 +94,7 @@ class Session:
         raise SystemExit("could not write to playtest FIFO")
 
     def send(self, step, timeout_extra=0.0, verbose=False):
+        self._last_drive = None
         try:
             offset = self.out.stat().st_size
         except FileNotFoundError:
@@ -110,6 +110,8 @@ class Session:
                 with self.out.open("rb") as log:
                     log.seek(offset)
                     for event in self._events(log):
+                        if event.get("status") in ("failed", "complete"):
+                            raise RuntimeError(event.get("error", "playtest session ended"))
                         if event.get("status") in STEP_STATUSES:
                             if verbose:
                                 print(json.dumps(self.summary(event)), flush=True)
@@ -126,23 +128,30 @@ class Session:
         pos = ps.get("position")
         return {
             "status": ev.get("status", ps.get("status")),
+            "sample_age_seconds": ps.get("sample_age_seconds"),
             "yaw_deg": ps.get("yaw_deg"),
             "position": [round(v, 1) for v in pos] if pos else None,
             "health": ps.get("health"), "map": ps.get("checkpoint_map"),
             "flags": ps.get("game_flags"), "screenshot": ev.get("screenshot"),
-            **{k: ev[k] for k in ("outcome", "error", "saved_files", "flag")
+            **{k: ev[k] for k in ("outcome", "error", "saved_files", "save_verification", "flag")
                if k in ev},
         }
 
     # ---- state -----------------------------------------------------------
     def player(self):
         try:
-            return json.loads((self.run / "player-state.json").read_text())
-        except Exception:
+            with (self.run / "player-state.json").open() as file:
+                state = json.load(file)
+                state["sample_age_seconds"] = round(max(0, time.time() - os.fstat(file.fileno()).st_mtime), 3)
+                return state
+        except (OSError, ValueError, TypeError):
             return {}
 
     def pos(self):
-        p = self.player().get("position")
+        state = self.player()
+        if state.get("status") != "playing" or state.get("sample_age_seconds", math.inf) > 1:
+            return None
+        p = state.get("position")
         return tuple(p) if p else None
 
     def st(self):
@@ -158,15 +167,34 @@ class Session:
         return self.player().get("actors") or []
 
     def shot(self):
-        screenshot = None
+        # Work back from EOF. Long runs can have tens of thousands of steps,
+        # and milestone mode may leave many steps between captures.
         try:
             with self.out.open("rb") as log:
-                for event in self._events(log):
-                    if event.get("screenshot"):
-                        screenshot = event["screenshot"]
+                end = log.seek(0, os.SEEK_END)
+                tail = b""
+                at_eof = True
+                while end:
+                    start = max(0, end - 65536)
+                    log.seek(start)
+                    lines = (log.read(end - start) + tail).split(b"\n")
+                    tail = lines.pop(0) if start else b""
+                    if at_eof and lines:
+                        lines.pop()  # empty or an uncommitted final line
+                        at_eof = False
+                    for line in reversed(lines):
+                        if b'"screenshot"' not in line:
+                            continue
+                        try:
+                            event = json.loads(line)
+                        except (ValueError, UnicodeDecodeError):
+                            continue
+                        if isinstance(event, dict) and event.get("screenshot"):
+                            return event["screenshot"]
+                    end = start
         except FileNotFoundError:
             pass
-        return screenshot
+        return None
 
     def cells(self):
         """Destructible actors (energy cells) reported by the telemetry build."""
@@ -199,7 +227,7 @@ class Session:
         event = self.move(**input_fields)
         observed = event.get("player_state") or {}
         sequence = observed.get("sequence")
-        if sequence is None:
+        if sequence is None or observed.get("status") != "playing":
             return None
         # A controller ack can arrive before the next native position sample.
         deadline = time.monotonic() + 1
@@ -207,7 +235,12 @@ class Session:
             state = self.player()
             if state.get("sequence", -1) > sequence:
                 position = state.get("position")
-                return tuple(position) if state.get("status") == "playing" and position else None
+                if (state.get("status") != "playing" or not position
+                        or state.get("pawn") != observed.get("pawn")
+                        or state.get("checkpoint_map") != observed.get("checkpoint_map")
+                        or state.get("sample_age_seconds", math.inf) > 1):
+                    return None
+                return tuple(position)
             time.sleep(0.05)
         return None
 
@@ -242,19 +275,24 @@ class Session:
         return ev
 
     def save(self):
-        return self.send({"action": "save"}, timeout_extra=10)
+        return self.send({"action": "save"}, timeout_extra=30)
 
     def _pose_command(self, command):
+        self._last_drive = None
         path = self.run / "teleport"
         tmp = path.with_suffix(".next")
         tmp.write_text(command + "\n")
         tmp.replace(path)
+        # Pose requests bypass the controller stream. Preserve their timing
+        # so a replay compiler can identify gaps in a controller-only route.
+        with (self.run / "poses.jsonl").open("a") as log:
+            log.write(json.dumps({"recorded_at": time.time(), "command": command}) + "\n")
 
     def _pose(self):
         state = self.player()
         if (state.get("status") != "playing" or not state.get("position")
                 or state.get("yaw_deg") is None or "sequence" not in state
-                or time.time() - (self.run / "player-state.json").stat().st_mtime > 2):
+                or state.get("sample_age_seconds", math.inf) > 2):
             raise RuntimeError("need a live player and a build with yaw_deg telemetry")
         return state
 
@@ -310,12 +348,23 @@ class Session:
 
     def _axis_basis(self, probe=7, S=24000):
         """World delta per +S stick for lx and ly (differential), robust to drift."""
+        probe = max(1, int(probe))
         p0 = self.pos()
+        # Never drive probes blind: a missing position makes the basis
+        # unusable (and moving without telemetry can run the pawn off course).
+        if not p0:
+            return None
         pxp = self._move_position(lx=S, polls=probe)
+        if not pxp:
+            return None
         pxn = self._move_position(lx=-S, polls=probe)
+        if not pxn:
+            return None
         pyp = self._move_position(ly=S, polls=probe)
+        if not pyp:
+            return None
         pyn = self._move_position(ly=-S, polls=probe)
-        if not all((p0, pxp, pxn, pyp, pyn)):
+        if not pyn:
             return None
         # Probes are consecutive. Subtract the two displacements, not
         # their endpoints (which measures only the return leg).
@@ -332,56 +381,113 @@ class Session:
 
     def go_to(self, tx, ty, tol=90.0, max_cycles=40, buzz=None, verbose=True,
               jump=False, max_polls=16):
-        """Walk (camera-relative, closed loop) to world (tx,ty). Returns True on arrival.
+        """Walk to world XY. Recalibrate on drift and bound wall/oscillation recovery."""
+        if not all(map(math.isfinite, (tx, ty, tol))) or tol <= 0 or max_polls < 1:
+            raise ValueError("expected finite coordinates, positive tolerance and poll limit")
+        burst = min(20, int(max_polls))
+        probe = min(7, burst)
+        basis = None
+        previous, self._last_drive = self._last_drive, None
+        if previous:
+            # A waypoint plan issues consecutive short go_to calls. Reuse a
+            # measured basis only for adjacent calls with no intervening inputs.
+            stamp, last_pos, last_probe, last_basis = previous
+            here = self.pos()
+            if (probe == last_probe and time.monotonic() - stamp < 1
+                    and here and math.dist(here, last_pos) < 80):
+                basis = last_basis
+        peak_speed = 0
+        best = math.inf
+        failed_probes = stale_cycles = recoveries = 0
+        progress_eps = max(.5, min(2., tol * .05))
 
-        jump=True adds a jump to each drive burst so the pawn can clear
-        lip/step drops (e.g. descending a staircase into a pit)."""
-        failures = 0
+        def stop(reason):
+            if verbose:
+                print(f"go_to: giving up: {reason}", flush=True)
+            return False
+
         for cycle in range(max_cycles):
             p = self.pos()
-            if p is None:
-                time.sleep(0.2)
-                continue
-            dx, dy = tx - p[0], ty - p[1]
-            dist = math.hypot(dx, dy)
+            if not p:
+                return stop("no fresh player position")
+            dist = math.hypot(tx - p[0], ty - p[1])
             if verbose:
                 print(f"go_to c{cycle} pos=({p[0]:.0f},{p[1]:.0f},{p[2]:.0f}) "
                       f"dist={dist:.0f}", flush=True)
             if dist <= tol:
-                return True
-            basis = self._axis_basis()
-            p = self.pos()
-            if not p:
-                return False
-            dx, dy = tx - p[0], ty - p[1]
-            dist = math.hypot(dx, dy)
-            if dist <= tol:
+                if basis is not None:
+                    self._last_drive = previous
                 return True
             if basis is None:
-                failures += 1
-                if failures >= 3:
-                    return False
-                self.recenter()
-                continue
-            failures = 0
-            aim = self._solve(basis[0], basis[1], dx / dist, dy / dist)
-            if aim is None:
-                self.recenter()
-                continue
+                basis = self._axis_basis(probe=probe)
+                p = self.pos()
+                if not p:
+                    return stop("lost player during calibration")
+                dist = math.hypot(tx - p[0], ty - p[1])
+                if dist <= tol:
+                    return True
+                if basis is None:
+                    failed_probes += 1
+                    if failed_probes >= 3:
+                        return stop("no progress after three calibration attempts")
+                    self.move(buttons=["lb"], polls=min(burst, 6))
+                    continue
+                failed_probes = 0
+                peak_speed = 0
+            best = min(best, dist)
+            dx, dy = tx - p[0], ty - p[1]
+            aim = self._solve(*basis, dx / dist, dy / dist)
+            if not aim:
+                return stop("degenerate movement basis")
             a, b = aim
-            # Keep bursts short so the runner ack timeout and ramp overshoot stay bounded.
-            burst = max(8, min(int(max_polls), 20))
-            polls = max(10, min(burst, int(dist / 15.0) + 10))
-            btn = ["a"] if (jump and cycle % 2 == 0) else None
-            moved = self._move_position(lx=int(a * 32000), ly=int(b * 32000), polls=polls,
-                                        buttons=btn)
-            if moved and math.hypot(moved[0] - p[0], moved[1] - p[1]) < 3.0:
-                # stalled against geometry: strafe, then jump-forward, then back off
-                self.move(lx=int(-b * 26000), ly=int(a * 26000), polls=12)
-                self.move(buttons=["a"], polls=10)
-                self.move(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=burst)
-        return (self.pos() is not None
-                and math.hypot(tx - self.pos()[0], ty - self.pos()[1]) <= tol)
+            # A fast ramp can carry the pawn 700+ units in 16 polls. Scale
+            # the last burst to the measured speed instead of a 10-poll floor.
+            vr, vf = basis
+            speed = math.hypot(a*vr[0] + b*vf[0], a*vr[1] + b*vf[1]) * 32000 / probe
+            polls = min(burst, max(1, round(dist / max(speed, peak_speed, 1))))
+            btn = ["a"] if jump and cycle % 2 == 0 else None
+            moved = self._move_position(lx=int(a * 32000), ly=int(b * 32000),
+                                        polls=polls, buttons=btn)
+            if not moved:
+                return stop("lost telemetry during drive")
+            remaining = math.hypot(tx - moved[0], ty - moved[1])
+            mx, my = moved[0] - p[0], moved[1] - p[1]
+            displacement = math.hypot(mx, my)
+            along = (mx * dx + my * dy) / dist
+            stalled = displacement < 3
+            if stalled or along < .6 * displacement or along / polls < .35 * peak_speed:
+                basis = None
+            self._last_drive = (time.monotonic(), moved, probe, basis) if basis else None
+            if remaining <= tol:
+                return True
+            peak_speed = max(peak_speed, along / polls)
+            if remaining <= best - progress_eps:
+                best = remaining
+                stale_cycles = recoveries = 0
+                continue
+            stale_cycles += 1
+            if not stalled and stale_cycles < 2:
+                continue
+            if recoveries >= 2:
+                return stop(f"no net progress/oscillation after two recoveries, dist={remaining:.0f}")
+            # Try opposite sides on consecutive failures. Re-check after
+            # each input so a transition or successful strafe stops recovery.
+            side = 1 if recoveries == 0 else -1
+            recoveries += 1
+            if verbose:
+                print(f"go_to: recovery {recoveries}/2, dist={remaining:.0f}", flush=True)
+            for command in (dict(lx=int(-b * 26000 * side), ly=int(a * 26000 * side),
+                                 polls=min(burst, 12)),
+                            dict(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=burst)):
+                moved = self._move_position(**command)
+                if not moved:
+                    return stop("lost telemetry during recovery")
+                if math.hypot(tx - moved[0], ty - moved[1]) <= tol:
+                    return True
+            stale_cycles = 0
+            basis = None
+            self._last_drive = None
+        return stop(f"cycle limit ({max_cycles}) reached")
 
     def follow(self, points, tol=110.0, via_tol=None, **kw):
         """Walk through a list of (x,y) waypoints. via_tol relaxes intermediate legs."""
@@ -403,59 +509,139 @@ class Session:
     # gate waves that include it can actually be cleared.
     IGNORE_VTS = set()
 
-    def hostiles(self, radius=4000.0):
-        p = self.pos()
-        if not p:
+    @classmethod
+    def _targets(cls, state, radius):
+        p = state.get("position")
+        if not p or not math.isfinite(radius) or radius <= 0:
             return []
-        out = []
-        for a in self.actors():
-            if a.get("player") or a.get("hp", 0) <= 0:
-                continue
-            if a.get("vt") in self.FRIENDLY_VTS or a.get("vt") in self.IGNORE_VTS:
-                continue
-            if abs(a["x"] - p[0]) <= radius and abs(a["y"] - p[1]) <= radius:
-                out.append(a)
-        return out
+        return sorted(
+            (a for a in state.get("actors", []) if not a.get("player")
+             and a.get("hp", 0) > 0 and a.get("vt") not in cls.FRIENDLY_VTS | cls.IGNORE_VTS
+             and math.hypot(a["x"] - p[0], a["y"] - p[1]) <= radius),
+            key=lambda a: math.hypot(a["x"] - p[0], a["y"] - p[1]))
 
-    def fight_nearby(self, radius=2000.0, max_rounds=40, verbose=True):
-        """Kill live hostiles within radius with the auto-target gun (rt), which
-        reliably damages; add a right-stick melee flick when point-blank."""
-        for r in range(max_rounds):
-            hs = self.hostiles(radius)
+    def hostiles(self, radius=4000.0):
+        return self._targets(self.player(), radius)
+
+    def nearby(self, radius=4000.0):
+        """Compact bearings for one sample, including its age for offline inspection."""
+        state = self.player()
+        report = {k: state.get(k) for k in ("status", "sample_age_seconds", "sequence",
+                                            "checkpoint_map", "position", "yaw_deg")}
+        if not state.get("position"):
+            return report
+        x, y, z = state["position"]
+
+        def describe(a):
+            dx, dy = a["x"] - x, a["y"] - y
+            return {"vt": hex(a["vt"]), "ptr": hex(a["ptr"]), "hp": a["hp"],
+                    "xy": [round(a["x"]), round(a["y"])], "range_xy": round(math.hypot(dx, dy)),
+                    "dz": round(a["z"] - z), "yaw": round(math.degrees(math.atan2(dy, dx)) % 360, 1),
+                    **{k: a[k] for k in ("max", "damage_884", "damage_c64", "mask") if k in a}}
+
+        report["hostiles"] = [describe(a) for a in self._targets(state, radius)]
+        report["cells"] = [describe(a) for a in state.get("cells", [])
+                           if math.hypot(a["x"] - x, a["y"] - y) <= radius]
+        return report
+
+    def _combat_state(self, after=None):
+        deadline = time.monotonic() + 1
+        while True:
+            state = self.player()
+            if (state.get("status") != "playing" or not state.get("position")
+                    or state.get("sample_age_seconds", math.inf) > 1
+                    or not state.get("pawn") or "sequence" not in state
+                    or not any(a.get("player") and a.get("ptr") == state["pawn"]
+                               for a in state.get("actors", []))):
+                raise RuntimeError("need fresh playing telemetry with a local actor")
+            if after is None or state["sequence"] > after:
+                return state
+            if time.monotonic() >= deadline:
+                raise RuntimeError("combat telemetry stopped advancing")
+            time.sleep(.05)
+
+    def _after_input(self, event):
+        observed = event.get("player_state") or {}
+        if event.get("status") != "step" or "sequence" not in observed:
+            raise RuntimeError(event.get("error", "missing combat input acknowledgement"))
+        return self._combat_state(observed["sequence"])
+
+    def track(self, vt, *, rounds=20, polls=30, radius=3500.0):
+        """Keep facing one moving actor. Stop at the first observed HP drop."""
+        if not (1 <= rounds <= 120 and 1 <= polls <= 60 and 0 < radius < math.inf):
+            raise ValueError("use 1..120 rounds, 1..60 polls and a positive finite radius")
+        state = self._combat_state()
+        actor = next((a for a in self._targets(state, radius) if a["vt"] == vt), None)
+        if not actor:
+            raise RuntimeError(f"no live hostile {vt:#x} in range")
+        ptr, hp = actor["ptr"], actor["hp"]
+        pawn, checkpoint = state["pawn"], state.get("checkpoint_map")
+        shots = 0
+
+        def current(sample):
+            if sample.get("pawn") != pawn or sample.get("checkpoint_map") != checkpoint:
+                raise RuntimeError("player or map changed while tracking")
+            for a in sample.get("actors", []):
+                if a.get("ptr") == ptr and a["vt"] == vt and not a.get("player"):
+                    return a
+            raise RuntimeError("tracked actor disappeared, damage unconfirmed")
+
+        for _ in range(rounds):
+            actor = current(state)
+            if actor["hp"] < hp:
+                break
+            x, y, _ = state["position"]
+            dx, dy = actor["x"] - x, actor["y"] - y
+            if not 0 < math.hypot(dx, dy) <= radius:
+                raise RuntimeError("tracked actor out of aiming range")
+            state = self._turn(state, math.degrees(math.atan2(dy, dx)))
+            if current(state)["hp"] < hp:
+                break
+            state = self._after_input(self.recenter())
+            actor = current(state)
+            if actor["hp"] < hp:
+                break
+            x, y, _ = state["position"]
+            dx, dy = actor["x"] - x, actor["y"] - y
+            # A fast target can cross the arena during the camera snap.
+            if (not 0 < math.hypot(dx, dy) <= radius or
+                    abs(math.remainder(math.degrees(math.atan2(dy, dx)) - state["yaw_deg"], 360)) > 15):
+                continue
+            state = self._after_input(self.fire(polls=polls))
+            shots += 1
+        remaining = current(state)["hp"]
+        return {"outcome": "hp_dropped" if remaining < hp else "no_damage",
+                "vt": hex(vt), "ptr": hex(ptr), "shots": shots,
+                "initial_hp": hp, "hp": remaining, "position": state["position"]}
+
+    def _fight(self, radius, max_rounds, verbose, melee_range, polls):
+        if not 0 < radius < math.inf or max_rounds < 1:
+            raise ValueError("expected positive radius and rounds")
+        state = self._combat_state()
+        pawn = state["pawn"]
+        for r in range(max_rounds + 1):
+            if state["pawn"] != pawn:
+                raise RuntimeError("player changed during combat")
+            hs = self._targets(state, radius)
             if not hs:
-                if verbose:
-                    print(f"fight: clear (r{r})", flush=True)
                 return True
-            p = self.pos()
-            nearest = min(hs, key=lambda a: (a["x"] - p[0]) ** 2 + (a["y"] - p[1]) ** 2)
+            if r == max_rounds:
+                return False
+            p, nearest = state["position"], hs[0]
             d = math.hypot(nearest["x"] - p[0], nearest["y"] - p[1])
             if verbose and r % 4 == 0:
                 print(f"fight r{r} n={len(hs)} near hp={nearest['hp']} d={d:.0f}", flush=True)
-            if d < 200:
-                self.move(rt=255, ry=26000, polls=14)      # point-blank flick + gun
+            if d < melee_range:
+                event = self.move(rt=255, ry=26000 if r % 2 == 0 else -26000, polls=14)
             else:
-                self.fire(polls=16)
-        return not self.hostiles(radius)
+                event = self.fire(polls=polls)
+            state = self._after_input(event)
+
+    def fight_nearby(self, radius=2000.0, max_rounds=40, verbose=True):
+        return self._fight(radius, max_rounds, verbose, 200, 16)
 
     def clear_hostiles(self, radius=3500.0, max_rounds=30, verbose=True):
-        """Engage nearby enemies with the auto-target gun, melee when close."""
-        for r in range(max_rounds):
-            hs = self.hostiles(radius)
-            if not hs:
-                if verbose:
-                    print("clear_hostiles: none left", flush=True)
-                return True
-            p = self.pos()
-            nearest = min(hs, key=lambda a: (a["x"] - p[0]) ** 2 + (a["y"] - p[1]) ** 2)
-            d = math.hypot(nearest["x"] - p[0], nearest["y"] - p[1])
-            if verbose:
-                print(f"clear_hostiles r{r} n={len(hs)} nearest hp={nearest['hp']} d={d:.0f}",
-                      flush=True)
-            if d < 260:
-                self.move(rt=255, ry=26000 if r % 2 == 0 else -26000, polls=14)
-            else:
-                self.fire(polls=18)
-        return not self.hostiles(radius)
+        return self._fight(radius, max_rounds, verbose, 260, 18)
 
 
 def build_session_from_args(args):
@@ -483,6 +669,16 @@ def main():
     f.add_argument("--max-polls", type=int, default=16)
 
     sub.add_parser("state")
+    tap = sub.add_parser("tap", help="press one controller button, e.g. start or a")
+    tap.add_argument("button")
+    tap.add_argument("--polls", type=int, default=7)
+    nearby = sub.add_parser("nearby", help="show nearby actors and cells with range and bearing")
+    nearby.add_argument("--radius", type=float, default=4000)
+    track = sub.add_parser("track", help="face a moving hostile, recenter and fire until HP drops")
+    track.add_argument("vt", type=lambda value: int(value, 0), help="actor vtable, e.g. 0x821ab850")
+    track.add_argument("--rounds", type=int, default=20)
+    track.add_argument("--polls", type=int, default=30)
+    track.add_argument("--radius", type=float, default=3500)
     shot = sub.add_parser("shot")
     shot.add_argument("--fresh", action="store_true", help="capture a fresh frame in the live session")
     sub.add_parser("save")
@@ -509,18 +705,34 @@ def main():
         ok = s.go_to(args.x, args.y, tol=args.tol, max_cycles=args.cycles,
                      max_polls=args.max_polls)
         print("reached" if ok else "not reached")
+        return int(not ok)
     elif args.cmd == "follow":
         coords = args.coords
+        if len(coords) % 2:
+            ap.error("follow requires complete X Y pairs")
         pts = list(zip(coords[0::2], coords[1::2]))
         ok = s.follow(pts, tol=args.tol, via_tol=args.via_tol,
                       max_polls=args.max_polls)
         print("reached" if ok else "not reached")
+        return int(not ok)
+    elif args.cmd == "nearby":
+        print(json.dumps(s.nearby(args.radius)))
+    elif args.cmd == "tap":
+        event = s.tap(args.button, polls=args.polls)
+        print(json.dumps(Session.summary(event)))
+        return int(event.get("status") != "step")
+    elif args.cmd == "track":
+        report = s.track(args.vt, rounds=args.rounds, polls=args.polls, radius=args.radius)
+        print(json.dumps(report))
+        return int(report["outcome"] != "hp_dropped")
     elif args.cmd == "state":
         print(json.dumps(Session.summary({"player_state": s.player()}), indent=1))
     elif args.cmd == "shot":
         print(s.send({"observe": True}).get("screenshot") if args.fresh else s.shot())
     elif args.cmd == "save":
-        print(json.dumps(Session.summary(s.save())))
+        event = s.save()
+        print(json.dumps(Session.summary(event)))
+        return int(event.get("status") != "step")
     elif args.cmd == "recenter":
         print(json.dumps(Session.summary(s.recenter())))
     elif args.cmd == "fire":
@@ -528,8 +740,9 @@ def main():
     elif args.cmd == "melee":
         print(json.dumps(Session.summary(s.melee(n=args.n))))
     elif args.cmd == "clear":
-        print("cleared" if s.clear_hostiles(radius=args.radius, max_rounds=args.rounds)
-              else "hostiles remain")
+        ok = s.clear_hostiles(radius=args.radius, max_rounds=args.rounds)
+        print("cleared" if ok else "hostiles remain")
+        return int(not ok)
     elif args.cmd == "interact":
         print(json.dumps(Session.summary(s.interact())))
     elif args.cmd in ("tp", "face"):
@@ -544,4 +757,7 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        sys.exit(main())
+    except (RuntimeError, ValueError) as exc:
+        sys.exit(str(exc))

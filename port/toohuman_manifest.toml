@@ -354,6 +354,11 @@ end = 0x8266BB28
 [entrypoint.functions."0x82EBE340"]
 end = 0x82EBE348
 
+# Run 23, LR 0x824E91D4. Slot +0x4c of 0x82148030 selects this five-instruction
+# receiver lookup and tail branch to 0x829E3DA8. Padding begins at 0x824D6DE4.
+[entrypoint.functions."0x824D6DD0"]
+end = 0x824D6DE4
+
 # 0x8249CBA0 is the pause-ring EQUIPMENT "Equip" dispatch thunk (vtable slot
 # +0x49C): lwz r12,0(r3); lwz r11,0x49c(r12); mtctr r11; bctr, 16 bytes, end
 # 0x8249CBB0. Registered by InstallEquipProbe with a retail target check.

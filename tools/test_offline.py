@@ -2,6 +2,7 @@
 
 from contextlib import redirect_stdout
 from io import StringIO
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -64,6 +65,63 @@ class Autopilot(unittest.TestCase):
 
 
 class Reports(unittest.TestCase):
+    def test_controller_consumes_matching_ack_once_across_poll_wrap(self):
+        with TemporaryDirectory() as directory:
+            session = playtest.Playtest(Path(directory), None, 1)
+            with patch.object(session, "process") as process, \
+                    patch.object(session, "ack", side_effect=[(0, 0, 0), (1, 0xfffffffe, 4)]):
+                process.poll.return_value = None
+                result = session.input({"polls": 6, "buttons": ["lb"]})
+            self.assertEqual(result, {"first_poll": 0xfffffffe, "release_poll": 4})
+
+    def test_log_match_spans_chunk_and_append_boundaries(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            log = output / "toohuman.log"
+            log.write_bytes(b"x" * 65534 + b"leading")
+            session = playtest.Playtest(output, None, 1)
+
+            def wait(condition, *_):
+                self.assertFalse(condition())
+                with log.open("ab") as stream:
+                    stream.write(b" edge")
+                self.assertTrue(condition())
+
+            with patch.object(session, "runtime_log", return_value=log), \
+                    patch.object(session, "until", side_effect=wait):
+                session.step("check", {"expect_log": "leading edge"})
+
+    def test_save_without_checker_reports_limited_verification(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            session = playtest.Playtest(output, None, 1)
+            with patch("playtest.runtime_paths", return_value=(output, output, output)), \
+                    patch("playtest.save", return_value={"saved_files": ["campaign"]}):
+                result = session.step("action", {"action": "save"})
+            self.assertEqual(result["save_verification"], "stable_write_only")
+
+    def test_atomic_route_preserves_continuation_and_metadata(self):
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "route.json"
+            route = {"version": 1, "checkpoint": "old", "steps": [{"wait": 1}], "goal": "a.json"}
+            writer = playtest.RouteWriter(path, route)
+            for step in ({"polls": 6, "buttons": ["lb"]}, {"observe": True, "label": "a\"b"}):
+                writer.append(step)
+                self.assertEqual(json.loads(path.read_text()), route)
+            self.assertEqual(len(route["steps"]), 3)
+
+    def test_shot_skips_partial_final_line_and_scans_across_blocks(self):
+        with TemporaryDirectory() as directory:
+            log = Path(directory) / "out.log"
+            session = Session(directory, "", log)
+            log.write_text('{"screenshot":"old"}\n' +
+                           json.dumps({"label": "x" * 70000, "screenshot": "new"}) +
+                           '\n' + '{}\n' * 24000 + '{"screenshot":"incomplete"}')
+            self.assertEqual(session.shot(), "new")
+            with log.open("a") as stream:
+                stream.write("\n")
+            self.assertEqual(session.shot(), "incomplete")
+
     def test_log_summary(self):
         with TemporaryDirectory() as directory:
             log = Path(directory) / "toohuman.log"
@@ -110,6 +168,19 @@ class NativeTools(unittest.TestCase):
         result = self.check_saves(*files)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.count(" - OK ("), len(files))
+
+    def test_runner_verifies_only_valid_campaign_files(self):
+        with TemporaryDirectory() as directory:
+            output = Path(directory)
+            session = playtest.Playtest(output, None, 1)
+            path = output / "test-save"
+            campaign = next(playtest.CHECKPOINTS.rglob("TH1_SaveGame0/savegame.txt"))
+            path.write_bytes(campaign.read_bytes())
+            with patch("playtest.save", return_value={"saved_files": [str(path)]}):
+                self.assertEqual(session.save_campaign()["save_verification"], "check_save")
+                path.write_bytes(b"incomplete")
+                with self.assertRaisesRegex(playtest.ActionUnavailable, "failed validation"):
+                    session.save_campaign()
 
     def test_save_damage(self):
         data = next(playtest.CHECKPOINTS.rglob("TH1_SaveGame0/savegame.txt")).read_bytes()

@@ -4,6 +4,7 @@
 #include "guest_hooks.h"
 #include <rex/system/function_dispatcher.h>
 
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -199,6 +200,66 @@ void CheckActors(rex::memory::Memory* memory) {
         "protect stale pawn");
   Check(actors() == "[]", "inaccessible actor");
 }
+
+void CheckCells(rex::memory::Memory* memory) {
+  auto* base = memory->virtual_membase();
+  constexpr uint32_t kPoolSlots = 2118;
+  const auto engine = memory->SystemHeapAlloc(0x1000);
+  const auto manager = memory->SystemHeapAlloc(0x1000);
+  const auto pool = memory->SystemHeapAlloc(kPoolSlots * 4);
+  const auto category = memory->SystemHeapAlloc(8);
+  const auto actor = memory->SystemHeapAlloc(0x1000);
+  const auto other = memory->SystemHeapAlloc(0x1000);
+  Check(engine && manager && pool && category && actor && other, "fake cells");
+  std::memset(base + engine, 0, 0x1000);
+  std::memset(base + manager, 0, 0x1000);
+  std::memset(base + pool, 0, kPoolSlots * 4);
+  REX_STORE_U32(engine + 0x54, manager);
+  const auto pool_entry = manager + 0x30 + 5 * 0x18;
+  const auto category11 = manager + 0x30 + 11 * 0x18;
+  REX_STORE_U32(pool_entry, pool);
+  REX_STORE_U32(pool_entry + 4, kPoolSlots);
+  REX_STORE_U32(pool + (kPoolSlots - 1) * 4, actor);
+  REX_STORE_U32(category11, category);
+  REX_STORE_U32(category11 + 4, 2);
+  REX_STORE_U32(category, other);
+  REX_STORE_U32(category + 4, actor);  // duplicate from category 5
+  auto setup = [&](uint32_t ptr, uint32_t vt, float x, float y, float z,
+                   uint32_t hp, uint32_t mask, uint32_t hp840) {
+    REX_STORE_U32(ptr, vt);
+    REX_STORE_U32(ptr + 0x26c, std::bit_cast<uint32_t>(x));
+    REX_STORE_U32(ptr + 0x270, std::bit_cast<uint32_t>(y));
+    REX_STORE_U32(ptr + 0x274, std::bit_cast<uint32_t>(z));
+    REX_STORE_U32(ptr + 0x774, mask);
+    REX_STORE_U32(ptr + 0x790, hp);
+    REX_STORE_U32(ptr + 0x840, hp840);
+  };
+  setup(actor, 0x82152488, 1.5f, -2.25f, 3.75f, 42, 1023, 77);
+  setup(other, 0x82151f80, -4.5f, 5.25f, 6.5f, 0, 511, 99);
+  auto cell = [](float x, float y, float z, uint32_t hp, uint32_t vt,
+                 uint32_t ptr, uint32_t mask, uint32_t hp840) {
+    char buf[256];
+    std::snprintf(buf, sizeof(buf),
+                  "{\"x\":%g,\"y\":%g,\"z\":%g,\"hp\":%u,\"vt\":%u,"
+                  "\"ptr\":%u,\"mask\":%u,\"hp840\":%u}",
+                  static_cast<double>(x), static_cast<double>(y),
+                  static_cast<double>(z), hp, vt, ptr, mask, hp840);
+    return std::string(buf);
+  };
+  const auto actor_json =
+      "[" + cell(1.5f, -2.25f, 3.75f, 42, 0x82152488, actor, 1023, 77) + "]";
+  const auto expected =
+      "[" + cell(-4.5f, 5.25f, 6.5f, 0, 0x82151f80, other, 511, 99) + "," +
+      cell(1.5f, -2.25f, 3.75f, 42, 0x82152488, actor, 1023, 77) + "]";
+  Check(toohuman::CellsJson(base, engine) == expected,
+        "sparse cell pool, category 11, dedup and fields");
+  REX_STORE_U32(category11 + 4, 100000);
+  Check(toohuman::CellsJson(base, engine) == actor_json,
+        "reject implausible category count");
+  REX_STORE_U32(category11 + 4, 0);
+  REX_STORE_U32(pool_entry + 4, 100000);
+  Check(toohuman::CellsJson(base, engine) == "[]", "reject implausible pool count");
+}
 }  // namespace
 
 int main() {
@@ -220,5 +281,6 @@ int main() {
   CheckWellTypeQuery(memory->virtual_membase());
   CheckEquip(runtime);
   CheckActors(memory);
-  std::puts("Protected calls, inventory dispatch and actor telemetry passed");
+  CheckCells(memory);
+  std::puts("Protected calls, inventory dispatch and actor/cell telemetry passed");
 }

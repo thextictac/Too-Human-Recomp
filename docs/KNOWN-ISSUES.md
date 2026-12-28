@@ -488,3 +488,20 @@ All five offline tests passed.
   arena spawn bridge auto-returns outside to `(-213615,-80064,29170)`.
 - **Save & Quit dialog caution.** A failed `s.save()` can sit on the SAVE &
   QUIT prompt; always B-cancel it before issuing gameplay inputs.
+
+## December 27 offline review of runs 20–28
+
+- **Save confirmation.** The previous match accepted dark scenes and both
+  dialog titles. The revised English 1280×720 detector uses the title.
+  Stable writes are independent of the post-save screen. When the selected
+  build includes `check_save`, a failed campaign check fails the action.
+  Confirm timing on a live copied profile next time.
+- **Cell telemetry.** The new scan includes category 11 before generic loot,
+  accepts pools of 2,118 entries and checks readability through the last
+  field at +0x840. Synthetic tests passed. Live counts remain unverified.
+- **Guest dispatch.** Run 23 recorded one call to `0x824D6DD0` at
+  17:20:28, LR `0x824E91D4`. The staged binary registers the exact
+  five-instruction body ending before `0x824D6DE4`. Check runtime logs at
+  the lower floor. The actor had already lost HP four times before the call.
+- **Progress.** See the [current handoff](DEEPSEEK-HANDOFF.md) for the
+  actual reload position and the unresolved lower floor encounter.

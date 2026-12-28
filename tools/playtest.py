@@ -9,7 +9,6 @@ import os
 from pathlib import Path
 import re
 import select
-import shutil
 import signal
 import statistics
 import subprocess
@@ -17,7 +16,8 @@ import sys
 import tempfile
 import time
 
-from launch import FAULT, SWAP_REPORT, stop
+from campaign_checkpoint import copy_profile
+from launch import FAULT, SWAP_REPORT, runtime_paths, stop
 from playtest_actions import ACTIONS as CONTROLLER_ACTIONS, ActionUnavailable, save
 from playtest_goal import GoalDeadline, SceneGoal
 from playtest_navigation import NAVIGATION_ACTIONS, Navigation, validate_navigation
@@ -72,6 +72,23 @@ def publish(path, payload):
 
 def write_json(path, data):
     publish(path, json.dumps(data, indent=2) + "\n")
+
+
+class RouteWriter:
+    """Encode each step once and keep the on-disk replay atomic after every ack."""
+
+    def __init__(self, path, route):
+        self.path = path
+        self.steps = route["steps"]
+        fields = [json.dumps(key) + ": " + json.dumps(value)
+                  for key, value in route.items() if key != "steps"]
+        self.prefix = "{" + ", ".join([*fields, '"steps": [\n'])
+        self.encoded = [json.dumps(step) for step in self.steps]
+
+    def append(self, step):
+        self.steps.append(step)
+        self.encoded.append(json.dumps(step))
+        publish(self.path, self.prefix + ",\n".join(self.encoded) + "\n]}\n")
 
 
 def emit(data):
@@ -175,6 +192,8 @@ class Playtest:
     def start(self):
         self.controller.touch()
         self.env = dict(os.environ)
+        self.env.pop("WAYLAND_DISPLAY", None)
+        self.env.pop("WAYLAND_SOCKET", None)
         for name in ("AUTO_ADVANCE", "INPUT_RECORD", "INPUT_REPLAY",
                      "KEEP_MNK", "KEYSTROKE", "PRESS_A", "PLAYTEST_STATE_FILE", "PLAYTEST_LOCK_HEALTH"):
             self.env.pop(f"TOOHUMAN_{name}", None)
@@ -214,7 +233,7 @@ class Playtest:
             self.env["DISPLAY"] = f":{number}"
         finally:
             os.close(read_fd)
-        shutil.copytree(self.checkpoint, self.output / "profile")
+        copy_profile(self.checkpoint, self.output / "profile")
         boot_timeout = int(self.env.get("TOOHUMAN_BOOT_TIMEOUT", "30"))
         with self.launcher_log.open("wb") as log:
             self.process = subprocess.Popen(
@@ -245,8 +264,8 @@ class Playtest:
     def until(self, condition, seconds, description):
         deadline = time.monotonic() + seconds
         while self.process.poll() is None:
-            if condition():
-                return
+            if result := condition():
+                return result
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"timed out waiting for {description}")
             time.sleep(0.05)
@@ -291,9 +310,13 @@ class Playtest:
         fields = " ".join(f"{value:x}" for value in state)
         polls = step["polls"]
         publish(self.controller, f"{self.sequence} {polls} {fields}\n")
-        self.until(lambda: (ack := self.ack()) and ack[0] == self.sequence,
-                   step.get("timeout", max(20, polls / 15)), f"controller command {self.sequence}")
-        _, first_poll, release_poll = self.ack()
+        def matching_ack():
+            ack = self.ack()
+            return ack if ack and ack[0] == self.sequence else None
+
+        _, first_poll, release_poll = self.until(
+            matching_ack, step.get("timeout", max(20, polls / 15)),
+            f"controller command {self.sequence}")
         if ((release_poll - first_poll) & 0xffffffff) != polls:
             raise RuntimeError(f"controller command {self.sequence} acknowledged the wrong length")
         return {"first_poll": first_poll, "release_poll": release_poll}
@@ -301,6 +324,23 @@ class Playtest:
     def wait(self, seconds):
         deadline = time.monotonic() + seconds
         self.until(lambda: time.monotonic() >= deadline, seconds + 1, "wait")
+
+    def save_campaign(self):
+        result = save(self)
+        build, game_data, _ = runtime_paths()
+        checker = build / "check_save"
+        if not checker.is_file():
+            return {**result, "save_verification": "stable_write_only"}
+        files = result["saved_files"]
+        try:
+            check = subprocess.run([checker, game_data, *files], capture_output=True,
+                                   text=True, timeout=15, cwd=self.output)
+        except (OSError, subprocess.TimeoutExpired) as error:
+            raise ActionUnavailable(f"campaign write observed, check_save failed: {error}") from error
+        if check.returncode or check.stdout.count(" - OK (campaign,") != len(files):
+            reason = check.stderr.strip() or check.stdout.strip()
+            raise ActionUnavailable(f"campaign write failed validation: {reason[-400:]}")
+        return {**result, "save_verification": "check_save"}
 
     def step(self, kind, step):
         if "delay_before" in step:
@@ -317,14 +357,25 @@ class Playtest:
                         "path": self.navigation.path, "marks": self.navigation.marks,
                     })
             if step["action"] == "save":
-                return save(self)
-            return self.input({"polls": 6, "lt": 255})
+                return self.save_campaign()
+            return self.input({"polls": 6, "buttons": ["lb"]})
         if kind == "wait":
             self.wait(step["wait"])
         if kind == "check":
             needle = step["expect_log"].encode()
-            self.until(lambda: needle in self.runtime_log().read_bytes(),
-                       step.get("timeout", 20), f"log line {step['expect_log']!r}")
+            with self.runtime_log().open("rb") as log:
+                overlap = b""
+
+                def found():
+                    nonlocal overlap
+                    while chunk := log.read(65536):
+                        data = overlap + chunk
+                        if needle in data:
+                            return True
+                        overlap = data[1-len(needle):] if len(needle) > 1 else b""
+                    return False
+
+                self.until(found, step.get("timeout", 20), f"log line {step['expect_log']!r}")
         if kind == "flag":
             if not self.state_path:
                 raise ValueError("expect_flag requires --telemetry")
@@ -412,6 +463,7 @@ class Playtest:
 def run_phase(session, route, recipe_path, steps, goal, status="ready"):
     interactive = steps is None
     initial_count = len(route["steps"])
+    writer = RouteWriter(recipe_path, route)
     try:
         if goal:
             signal.signal(signal.SIGALRM, goal_deadline)
@@ -427,6 +479,8 @@ def run_phase(session, route, recipe_path, steps, goal, status="ready"):
             started = time.monotonic()
             try:
                 step = json.loads(item) if interactive else item
+                if interactive and isinstance(step, dict) and set(step) == {"end_session"} and step["end_session"] is True:
+                    break
                 kind = step_kind(step)
             except ValueError as error:
                 emit({"status": "invalid", "error": str(error)})
@@ -442,19 +496,21 @@ def run_phase(session, route, recipe_path, steps, goal, status="ready"):
                 last_step_end = time.monotonic()
                 continue
             session.pending_step = None
+            recorded_idle = 0.0
             if interactive:
                 idle = round(started - last_step_end, 3)
                 delay = idle + step.get("delay_before", 0)
                 if 0.2 < delay <= 3600:
                     step["delay_before"] = delay
-            route["steps"].append(step)
-            write_json(recipe_path, route)
+                    recorded_idle = idle
+            writer.append(step)
             completed = len(route["steps"])
             milestone = (goal is not None or kind in ("observe", "check", "flag", "checkpoint_map")
-                         or "label" in step or step.get("action") == "save"
+                         or "label" in step or step.get("action") in CONTROLLER_ACTIONS
                          or (detail.get("outcome") not in (None, "marked", "reached")))
             event = {"status": "step", "step": completed, "action": step, **detail,
-                     **session.observe(milestone=milestone)}
+                     **session.observe(milestone=milestone),
+                     "recorded_at": time.time(), "idle_seconds": recorded_idle}
             if goal:
                 event.update(goal.observe(event["screenshot"], completed - initial_count))
             with (session.output / "steps.jsonl").open("a") as log:

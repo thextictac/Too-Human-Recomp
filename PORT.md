@@ -274,6 +274,10 @@ the completed route. These checks do not start the game or Xvfb.
 
 ## Unattended playtests
 
+The [campaign tools guide](docs/CAMPAIGN-TOOLS.md) covers one-command
+startup, verified snapshots, maps, movement, combat and offline replay
+analysis. Run `python3 tools/campaign.py --help` to list the commands.
+
 Build the patched SDK and stage it with
 [`tools/install_runtime.sh`](tools/install_runtime.sh) before using
 [tools/playtest.py](tools/playtest.py).
@@ -366,13 +370,32 @@ Send a named action as one JSON line in a live session or one step in a replay.
 Use `save` during active campaign gameplay or from the pause ring. It checks
 the English pause menu and Save Game confirmation using Pillow, then waits for
 a campaign save file in the run's copied `profile/` to be rewritten. The
-result includes `saved_files` and one screenshot. Use that profile to start a
+result includes `saved_files`, `save_verification` and one screenshot.
+A build with `check_save` validates the changed campaign files. Other builds
+report `stable_write_only`. Use that profile to start a
 later run from the game's saved checkpoint. If an interactive save fails,
 the runner reports `action_failed` with the current screenshot and keeps the
 session open.
 
-`recenter_camera` taps the left trigger during gameplay and returns the
-resulting view.
+`recenter_camera` taps LB for six polls and returns the resulting view.
+Older recipes that intended to use LT should request `{"lt":255,"polls":6}` explicitly.
+
+### Faster interactive play
+
+Use the [FIFO quickstart](docs/PLAYTEST-QUICKSTART.md) for long sessions.
+`goto` calibrates the camera-relative axes, reuses them while movement
+tracks the target and shortens the final burst using measured speed.
+A stalled leg gets two recovery attempts. `--max-polls` also caps probes and
+recovery. Inspect `shot --fresh` before retrying a failed leg.
+
+`nearby` reports actor IDs, horizontal distance, bearing, height difference,
+HP and destructibles from a single sample. Check its age when reading a
+closed session. `track VT --rounds 20` follows the nearest live hostile
+of that type within 3,500 horizontal units, using development turns, LB
+and RT. It stops on the first HP decrease or loss of the target. One call
+is limited to 120 rounds and 60 polls per burst. The turns are outside
+the recorded route. `goto`, `follow`, `clear`, `track` and `save` return
+nonzero when they cannot confirm the requested result.
 
 ### Navigate with telemetry and breadcrumbs
 

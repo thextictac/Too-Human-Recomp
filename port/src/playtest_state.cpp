@@ -241,7 +241,7 @@ std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
       0x821711d0,
       0x82171678,
   };
-  constexpr uint32_t kHealth770 = 0x790;
+  constexpr uint32_t kResourceHealth = 0x790;
   constexpr uint32_t kMask774 = 0x774;
   std::string out = "[";
   int count = 0;
@@ -252,7 +252,8 @@ std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
         return;
       }
     }
-    if (count >= 32 || !ReadableGameRange(base, ptr, 0x798)) {
+    // hp840 is the last field read, beyond the resource health and mask.
+    if (count >= 32 || !ReadableGameRange(base, ptr, kHealth + 4)) {
       return;
     }
     const auto vt = REX_LOAD_U32(ptr);
@@ -270,7 +271,7 @@ std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
         std::fabs(fx) > 1e7f || std::fabs(fy) > 1e7f || std::fabs(fz) > 1e7f) {
       return;
     }
-    const auto hp = std::bit_cast<int32_t>(REX_LOAD_U32(ptr + kHealth770));
+    const auto hp = std::bit_cast<int32_t>(REX_LOAD_U32(ptr + kResourceHealth));
     if (hp < -100 || hp > 1000000) {
       return;
     }
@@ -286,7 +287,10 @@ std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
                        REX_LOAD_U32(ptr + kHealth));
   };
   auto scan = [&](uint32_t data, uint32_t num) {
-    if (!num || num > 256 || !ReadableGameRange(base, data, num * 4)) {
+    // Category pools can hold thousands of entries (the live category 5 pool
+    // had 2118); only the handful matching kVtables are emitted, so cap at a
+    // sane upper bound instead of rejecting large pools outright.
+    if (!num || num > 8192 || !ReadableGameRange(base, data, num * 4)) {
       return;
     }
     for (uint32_t i = 0; i < num && count < 32; ++i) {
@@ -296,16 +300,21 @@ std::string toohuman::CellsJson(uint8_t* base, uint32_t engine) {
   if (!ReadableGameRange(base, engine, 0x140)) {
     return "[]";
   }
-  const auto pawn_list = REX_LOAD_U32(engine + 0x12c);
-  scan(pawn_list, ActorSlots(base, engine));
   const auto manager = REX_LOAD_U32(engine + 0x54);
   if (ReadableGameRange(base, manager, 0x3d0)) {
-    scan(REX_LOAD_U32(manager + 0x3c0), REX_LOAD_U32(manager + 0x3c4));
-    for (uint32_t category = 0; category <= 10 && count < 32; ++category) {
+    // Visit the observed cell category before generic pools can fill the
+    // 32-entry budget with loot. All headers lie within the checked manager.
+    auto scan_category = [&](uint32_t category) {
       const auto entry = manager + 0x30 + category * 0x18;
       scan(REX_LOAD_U32(entry), REX_LOAD_U32(entry + 4));
+    };
+    scan_category(11);
+    for (uint32_t category = 0; category < 11 && count < 32; ++category) {
+      scan_category(category);
     }
+    scan(REX_LOAD_U32(manager + 0x3c0), REX_LOAD_U32(manager + 0x3c4));
   }
+  scan(REX_LOAD_U32(engine + 0x12c), ActorSlots(base, engine));
   out += "]";
   return out;
 }

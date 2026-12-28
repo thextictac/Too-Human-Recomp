@@ -4278,3 +4278,30 @@ Health lock was active; player finished at LVL 17 / HP 1266.
   `GAME_F_IF_ARENA_8_DONE`, exterior return position)
 - `toohuman-ch2-w0209-start-20261224` — `66d16df1…f4b9` (autosave with
   `CHK_ICE_FOREST_2`, w02_09 landing)
+
+## December 27 — Offline campaign and tooling review
+
+Runs 27 and 28 loaded the run 26 stair snapshot with 1,321 health near
+`(-156550,-152650,34212)`. Both that snapshot and the run 23 north save
+passed the native campaign checker. The upper platform position at the end
+of run 28 was reached after its last campaign write.
+
+- Run 20 recorded 21,160 steps, including 13,207 seven-poll stick probes
+  at magnitude 24,000, and about 28 GB of PNGs. The quickstart now selects
+  milestone captures. Movement calibrates once per leg and recalibrates
+  on drift or reduced progress. The synthetic 1,500-unit walk took 19
+  commands versus 75 on the previous client. Serializing the full run 20
+  route from scratch took 15.3 ms per update here. Caching the encoded
+  steps and publishing atomically took 0.8 ms (median of seven writes).
+- The new tracking command follows an actor by pointer and stops on an
+  observed HP drop. Offline replay of the last ten samples around each
+  of run 23's four drops reproduced the target bearings within 0.22°.
+  Neither damage switch changed during those events.
+- Rebuilt and staged `port/out/iceforest-20261227`. The call at
+  `0x824D6DD0` came through slot +0x4C of `0x82148030`. Its five instructions
+  end with a tail branch to `0x829E3DA8`. Checked generated code and the
+  linked symbol. The synthetic guest test exercises the expanded cell scan.
+- Checked 58 recorded frames against the new confirmation matcher. Three
+  SAVE GAME dialogs matched and two SAVE & QUIT dialogs were rejected.
+  Live validation of the new build, inputs and save flow is pending.
+  See [the handoff](docs/DEEPSEEK-HANDOFF.md) for the next run.
