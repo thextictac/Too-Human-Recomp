@@ -102,20 +102,38 @@ python3 tools/campaign.py combat
 python3 tools/campaign.py minimap --output "$BASE/start.png" --radius 3000
 ```
 
+`th_ap nearby [--radius N]` is read-only. It returns one sample with player
+`health`, `max_health` and `damage_events`, and for each hostile or cell its
+`ptr`, `vt`, `hp`, `max` (when reported), `range_xy`, `dz`, `yaw` and any
+reported damage fields (`damage_884`, `damage_c64`, `mask`). A zero damage
+field does not prove immunity. Compare `hp` across fresh samples.
+
 Compare the current map, XYZ and screenshot with the proposed route.
 The preview only validates the plan. Execution of an atlas plan requires a
 start within 600 horizontal units and 300 vertical units. It checks the
-final floor as well. A hand-written plan takes this form.
+final floor as well. Prefer one or two nearby waypoints on the same floor,
+then inspect `state` and a fresh frame before extending. Plans store XY.
+`--tolerance` (default 120), `--max-batches`, `--cycles-per-batch` and
+`--max-polls` bound each leg. A hand-written plan takes this form.
 
 ```json
 {"version":1,"checkpoint_map":"w02_11_Tree_Forest_pers","waypoints":[[-156533,-152670],[-156669,-152567]]}
 ```
 
+For manual routes, `th_ap follow X1 Y1 X2 Y2` accepts a short overshoot
+when the drive crosses the intermediate waypoint within `--via-tol`.
+The last point and standalone `goto` require arrival within `--tol`.
+If the trail doubles back, inspect the minimap before retrying.
+
 Use `advance` for movement or `combat` for a separate encounter. Add
 `--combat` to `advance` for automatic combat between movement batches.
-Combat can use development yaw control. It requires two fresh samples with
-no hostiles within range to report a local clear. Check gates and objective
-flags separately.
+Combat keeps the same target while it remains in range and within the
+height limit. After two consecutive melee bursts dealing at most 2 HP
+each, it tries aimed RT fire even at point-blank range. It can use
+development yaw control and checks aim again after recentering.
+`combat --execute --ruiner` spends one round tapping RB at the first
+close target. A local clear requires two fresh samples with no hostiles
+in range. Check gates and objective flags separately.
 
 ```bash
 python3 tools/campaign.py advance "$review/first-leg.json" --max-batches 4 --execute
@@ -123,10 +141,21 @@ th_ap shot --fresh
 ```
 
 If an enemy is in range, inspect `th_ap nearby` before using
-`python3 tools/campaign.py combat --rounds 6 --execute`. On a stall,
-height mismatch, map change or flag change, inspect the latest state and
-frame before choosing the next leg. A plan can set an optional `flag`
-starting with `GAME_F_` or `CHK_` to require that progress marker.
+`python3 tools/campaign.py combat --rounds 6 --execute`. Use `nearby` for
+pointers and health before `track VT`, which follows one hostile, reaims
+and fires until HP drops. Add `--ptr PTR` from `nearby` when several actors
+share `VT`. For example, `th_ap track 0x82196288 --ptr 0x42548c00` selects
+one actor from run 31b. Read both values from the current session.
+
+Check the JSON `outcome` even on exit code zero. Only `hp_dropped`
+confirms damage. `probable_kill` means the actor was absent from two
+advancing samples immediately after fire. `yaw_unsettled` means one
+recenter and retry failed. Both return zero so a caller can inspect
+`nearby` and decide whether to continue. Other outcomes return nonzero.
+
+On a stall, height mismatch, map change or flag change, inspect the latest
+state and frame before choosing the next leg. A plan can set an optional
+`flag` starting with `GAME_F_` or `CHK_` to require that progress marker.
 
 ## Preserve progress and finish
 
@@ -142,6 +171,13 @@ Then preserve a verified copy.
 ```bash
 python3 tools/campaign.py checkpoint --store "$store"
 ```
+
+For both snapshot and watch mode, `--build DIR` takes precedence. Otherwise
+the tool looks for a local build under `port/out` using `run/launcher.log`,
+then falls back to `TOOHUMAN_BUILD_DIR` or the launcher default. The JSON
+result includes the selected build. If the checker is missing, pass
+`--build port/out/iceforest-20261227` if that directory contains an
+executable `check_save`. Set `TOOHUMAN_GAME_DATA_ROOT` for external game data.
 
 To monitor future changed writes, run `checkpoint --store "$store" --watch
 600` in another shell with the same environment. It checks stable save

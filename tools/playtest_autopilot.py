@@ -49,6 +49,10 @@ from pathlib import Path
 STEP_STATUSES = ("step", "action_failed", "invalid")
 
 
+class YawTimeout(RuntimeError):
+    """The pawn kept turning despite a valid pose request."""
+
+
 class Session:
     def __init__(self, run: str | os.PathLike, fifo: str | os.PathLike,
                  out: str | os.PathLike):
@@ -315,7 +319,7 @@ class Session:
                 if matches >= 2:
                     return current
             time.sleep(.05)
-        raise RuntimeError(f"yaw did not settle at {degrees % 360:.1f} degrees")
+        raise YawTimeout(f"yaw did not settle at {degrees % 360:.1f} degrees")
 
     def face_toward(self, x, y):
         state = self._pose()
@@ -379,8 +383,31 @@ class Session:
             return None
         return vr, vf
 
+    @staticmethod
+    def _bounded_crossing(start, end, tx, ty, radius, start_distance):
+        """Whether a drive segment crossed a waypoint with bounded overshoot."""
+        sx, sy = start[0], start[1]
+        ex, ey = end[0], end[1]
+        vx, vy = ex - sx, ey - sy
+        length = math.hypot(vx, vy)
+        if length < 1e-9:
+            return False
+        ux, uy = tx - sx, ty - sy
+        along = (ux * vx + uy * vy) / length
+        if along <= 0:
+            return False
+        on_segment = min(length, along)
+        closest = math.hypot(ux - vx / length * on_segment,
+                             uy - vy / length * on_segment)
+        if closest > radius:
+            return False
+        overshoot = max(0.0, length - along)
+        end_distance = math.hypot(ex - tx, ey - ty)
+        return (end_distance < start_distance
+                and overshoot <= max(2.0 * radius, 0.5 * start_distance))
+
     def go_to(self, tx, ty, tol=90.0, max_cycles=40, buzz=None, verbose=True,
-              jump=False, max_polls=16):
+              jump=False, max_polls=16, allow_crossing=False):
         """Walk to world XY. Recalibrate on drift and bound wall/oscillation recovery."""
         if not all(map(math.isfinite, (tx, ty, tol))) or tol <= 0 or max_polls < 1:
             raise ValueError("expected finite coordinates, positive tolerance and poll limit")
@@ -440,13 +467,19 @@ class Session:
             if not aim:
                 return stop("degenerate movement basis")
             a, b = aim
-            # A fast ramp can carry the pawn 700+ units in 16 polls. Scale
-            # the last burst to the measured speed instead of a 10-poll floor.
+            # A fast ramp can carry the pawn 700+ units in 16 polls. Bound
+            # the burst to the measured speed and scale the final poll so a
+            # short leg lands inside tolerance instead of overshooting.
             vr, vf = basis
             speed = math.hypot(a*vr[0] + b*vf[0], a*vr[1] + b*vf[1]) * 32000 / probe
-            polls = min(burst, max(1, round(dist / max(speed, peak_speed, 1))))
+            estimate = max(speed, peak_speed, 1.0)
+            goal = dist - tol * 0.25
+            polls = min(burst, max(1, math.ceil(goal / estimate)))
+            scale = min(1.0, goal / (polls * estimate))
+            scale = max(scale, 1.0 / 32000)
             btn = ["a"] if jump and cycle % 2 == 0 else None
-            moved = self._move_position(lx=int(a * 32000), ly=int(b * 32000),
+            moved = self._move_position(lx=int(round(a * 32000 * scale)),
+                                        ly=int(round(b * 32000 * scale)),
                                         polls=polls, buttons=btn)
             if not moved:
                 return stop("lost telemetry during drive")
@@ -454,13 +487,15 @@ class Session:
             mx, my = moved[0] - p[0], moved[1] - p[1]
             displacement = math.hypot(mx, my)
             along = (mx * dx + my * dy) / dist
-            stalled = displacement < 3
-            if stalled or along < .6 * displacement or along / polls < .35 * peak_speed:
+            stalled = displacement < min(3.0, max(0.5, goal * 0.25))
+            rate = along / (polls * max(scale, 0.05))
+            if stalled or along < .6 * displacement or rate < .35 * peak_speed:
                 basis = None
             self._last_drive = (time.monotonic(), moved, probe, basis) if basis else None
-            if remaining <= tol:
+            if remaining <= tol or (allow_crossing and self._bounded_crossing(
+                    p, moved, tx, ty, tol, dist)):
                 return True
-            peak_speed = max(peak_speed, along / polls)
+            peak_speed = max(peak_speed, rate)
             if remaining <= best - progress_eps:
                 best = remaining
                 stale_cycles = recoveries = 0
@@ -478,7 +513,7 @@ class Session:
                 print(f"go_to: recovery {recoveries}/2, dist={remaining:.0f}", flush=True)
             for command in (dict(lx=int(-b * 26000 * side), ly=int(a * 26000 * side),
                                  polls=min(burst, 12)),
-                            dict(lx=int(a * 32000), ly=int(b * 32000), buttons=["a"], polls=burst)):
+                            dict(lx=int(a * 32000), ly=int(b * 32000), polls=burst)):
                 moved = self._move_position(**command)
                 if not moved:
                     return stop("lost telemetry during recovery")
@@ -491,11 +526,19 @@ class Session:
 
     def follow(self, points, tol=110.0, via_tol=None, **kw):
         """Walk through a list of (x,y) waypoints. via_tol relaxes intermediate legs."""
+        if via_tol is not None and (not math.isfinite(via_tol) or via_tol <= 0):
+            raise ValueError("via_tol must be finite and positive")
+        points = list(points)
         n = len(points)
+        allow_crossing = kw.pop("allow_crossing", True)
         for i, (x, y) in enumerate(points):
-            leg_tol = tol if i == n - 1 else (via_tol if via_tol is not None else max(tol, 160))
+            final = i == n - 1
+            leg_tol = tol if final else (via_tol if via_tol is not None else max(tol, 160))
             print(f"follow leg {i + 1}/{n} -> ({x},{y}) tol={leg_tol}", flush=True)
-            ok = self.go_to(x, y, tol=leg_tol, **kw)
+            # Intermediate waypoints may be crossed within the relaxed radius;
+            # the final waypoint always requires strict endpoint tolerance.
+            ok = self.go_to(x, y, tol=leg_tol,
+                            allow_crossing=allow_crossing and not final, **kw)
             if not ok:
                 print(f"  leg {i + 1} not reached", flush=True)
                 return False
@@ -527,7 +570,8 @@ class Session:
         """Compact bearings for one sample, including its age for offline inspection."""
         state = self.player()
         report = {k: state.get(k) for k in ("status", "sample_age_seconds", "sequence",
-                                            "checkpoint_map", "position", "yaw_deg")}
+                                            "checkpoint_map", "position", "yaw_deg",
+                                            "health", "max_health", "damage_events")}
         if not state.get("position"):
             return report
         x, y, z = state["position"]
@@ -566,53 +610,82 @@ class Session:
             raise RuntimeError(event.get("error", "missing combat input acknowledgement"))
         return self._combat_state(observed["sequence"])
 
-    def track(self, vt, *, rounds=20, polls=30, radius=3500.0):
-        """Keep facing one moving actor. Stop at the first observed HP drop."""
+    def track(self, vt, *, ptr=None, rounds=20, polls=30, radius=3500.0):
+        """Track one identity. Only hp_dropped confirms observed damage."""
         if not (1 <= rounds <= 120 and 1 <= polls <= 60 and 0 < radius < math.inf):
             raise ValueError("use 1..120 rounds, 1..60 polls and a positive finite radius")
         state = self._combat_state()
-        actor = next((a for a in self._targets(state, radius) if a["vt"] == vt), None)
+        actor = next((a for a in self._targets(state, radius)
+                      if a["vt"] == vt and (ptr is None or a["ptr"] == ptr)), None)
         if not actor:
+            if ptr is not None:
+                return {"outcome": "target_unavailable", "vt": hex(vt), "ptr": hex(ptr),
+                        "shots": 0, "position": state["position"]}
             raise RuntimeError(f"no live hostile {vt:#x} in range")
         ptr, hp = actor["ptr"], actor["hp"]
         pawn, checkpoint = state["pawn"], state.get("checkpoint_map")
-        shots = 0
+        shots = retries = 0
+
+        def report(outcome):
+            return {"outcome": outcome, "vt": hex(vt), "ptr": hex(ptr), "shots": shots,
+                    "initial_hp": hp, "hp": actor["hp"] if actor else None,
+                    "position": state["position"], "yaw_retries": retries}
 
         def current(sample):
             if sample.get("pawn") != pawn or sample.get("checkpoint_map") != checkpoint:
                 raise RuntimeError("player or map changed while tracking")
-            for a in sample.get("actors", []):
-                if a.get("ptr") == ptr and a["vt"] == vt and not a.get("player"):
-                    return a
-            raise RuntimeError("tracked actor disappeared, damage unconfirmed")
+            return next((a for a in sample["actors"] if a.get("ptr") == ptr
+                         and a.get("vt") == vt and not a.get("player")), None)
+
+        def observe(sample, *, fired=False):
+            nonlocal actor, state
+            state = sample
+            actor = current(state)
+            if actor is None:
+                state = self._combat_state(state["sequence"])
+                actor = current(state)
+                if actor is None:
+                    return report("probable_kill" if fired else "target_lost")
+            if actor["hp"] < hp:
+                return report("hp_dropped")
+            return None
+
+        def aim():
+            x, y, _ = state["position"]
+            dx, dy = actor["x"] - x, actor["y"] - y
+            if 0 < math.hypot(dx, dy) <= radius:
+                return math.degrees(math.atan2(dy, dx))
+            return None
 
         for _ in range(rounds):
-            actor = current(state)
-            if actor["hp"] < hp:
+            while True:
+                yaw = aim()
+                if yaw is None:
+                    return report("out_of_range")
+                try:
+                    turned = self._turn(state, yaw)
+                except YawTimeout:
+                    if result := observe(self._combat_state(state["sequence"])):
+                        return result
+                    if retries:
+                        return report("yaw_unsettled")
+                    retries += 1
+                    if result := observe(self._after_input(self.recenter())):
+                        return result
+                    continue
                 break
-            x, y, _ = state["position"]
-            dx, dy = actor["x"] - x, actor["y"] - y
-            if not 0 < math.hypot(dx, dy) <= radius:
-                raise RuntimeError("tracked actor out of aiming range")
-            state = self._turn(state, math.degrees(math.atan2(dy, dx)))
-            if current(state)["hp"] < hp:
-                break
-            state = self._after_input(self.recenter())
-            actor = current(state)
-            if actor["hp"] < hp:
-                break
-            x, y, _ = state["position"]
-            dx, dy = actor["x"] - x, actor["y"] - y
-            # A fast target can cross the arena during the camera snap.
-            if (not 0 < math.hypot(dx, dy) <= radius or
-                    abs(math.remainder(math.degrees(math.atan2(dy, dx)) - state["yaw_deg"], 360)) > 15):
+            if result := observe(turned):
+                return result
+            if result := observe(self._after_input(self.recenter())):
+                return result
+            yaw = aim()
+            if yaw is None or abs(math.remainder(yaw - state["yaw_deg"], 360)) > 15:
                 continue
-            state = self._after_input(self.fire(polls=polls))
+            event = self.fire(polls=polls)
             shots += 1
-        remaining = current(state)["hp"]
-        return {"outcome": "hp_dropped" if remaining < hp else "no_damage",
-                "vt": hex(vt), "ptr": hex(ptr), "shots": shots,
-                "initial_hp": hp, "hp": remaining, "position": state["position"]}
+            if result := observe(self._after_input(event), fired=True):
+                return result
+        return report("no_damage")
 
     def _fight(self, radius, max_rounds, verbose, melee_range, polls):
         if not 0 < radius < math.inf or max_rounds < 1:
@@ -676,6 +749,7 @@ def main():
     nearby.add_argument("--radius", type=float, default=4000)
     track = sub.add_parser("track", help="face a moving hostile, recenter and fire until HP drops")
     track.add_argument("vt", type=lambda value: int(value, 0), help="actor vtable, e.g. 0x821ab850")
+    track.add_argument("--ptr", type=lambda value: int(value, 0), help="exact actor pointer from nearby")
     track.add_argument("--rounds", type=int, default=20)
     track.add_argument("--polls", type=int, default=30)
     track.add_argument("--radius", type=float, default=3500)
@@ -722,9 +796,9 @@ def main():
         print(json.dumps(Session.summary(event)))
         return int(event.get("status") != "step")
     elif args.cmd == "track":
-        report = s.track(args.vt, rounds=args.rounds, polls=args.polls, radius=args.radius)
+        report = s.track(args.vt, ptr=args.ptr, rounds=args.rounds, polls=args.polls, radius=args.radius)
         print(json.dumps(report))
-        return int(report["outcome"] != "hp_dropped")
+        return int(report["outcome"] not in ("hp_dropped", "probable_kill", "yaw_unsettled"))
     elif args.cmd == "state":
         print(json.dumps(Session.summary({"player_state": s.player()}), indent=1))
     elif args.cmd == "shot":

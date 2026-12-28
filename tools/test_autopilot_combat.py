@@ -6,7 +6,7 @@ import unittest
 from unittest.mock import patch
 
 from playtest import Playtest
-from playtest_autopilot import Session
+from playtest_autopilot import Session, YawTimeout
 
 
 VT = 0x821ab850
@@ -54,12 +54,47 @@ class Combat(unittest.TestCase):
         self.assertEqual(result["outcome"], "no_damage")
 
     def test_replacement_actor_does_not_count_as_damage(self):
-        with patch.object(self.s, "player", side_effect=[sample(), sample(3, ptr=4, hp=10)]), \
+        with patch.object(self.s, "player", side_effect=[sample(), sample(3, ptr=4, hp=10),
+                                                         sample(4, ptr=4, hp=10)]), \
                 patch.object(self.s, "_turn", return_value=sample()), \
                 patch.object(self.s, "send", return_value=ack(2)), \
-                patch.object(self.s, "fire") as fire, self.assertRaisesRegex(RuntimeError, "disappeared"):
-            self.s.track(VT)
+                patch.object(self.s, "fire") as fire:
+            self.assertEqual(self.s.track(VT)["outcome"], "target_lost")
         fire.assert_not_called()
+
+    def test_pointer_lock_and_rechecked_disappearance(self):
+        initial = sample()
+        initial["actors"].append(dict(initial["actors"][1], ptr=9, x=150))
+        with patch.object(self.s, "player", side_effect=[initial, dict(initial, sequence=3),
+                                                        sample(5), sample(6)]), \
+                patch.object(self.s, "_turn", return_value=initial), \
+                patch.object(self.s, "send", side_effect=[ack(2), ack(4)]):
+            result = self.s.track(VT, ptr=9)
+        self.assertEqual(result["outcome"], "probable_kill")
+        self.assertEqual(result["ptr"], "0x9")
+        self.assertIsNone(result["hp"])
+
+    def test_one_missing_frame_is_not_a_kill(self):
+        with patch.object(self.s, "player", side_effect=[sample(), sample(3), sample(5, ptr=4),
+                                                        sample(6, hp=80)]), \
+                patch.object(self.s, "_turn", return_value=sample()), \
+                patch.object(self.s, "send", side_effect=[ack(2), ack(4)]):
+            self.assertEqual(self.s.track(VT)["outcome"], "hp_dropped")
+
+    def test_missing_pointer_never_retargets(self):
+        with patch.object(self.s, "player", return_value=sample()), patch.object(self.s, "_turn") as turn:
+            self.assertEqual(self.s.track(VT, ptr=9)["outcome"], "target_unavailable")
+            turn.assert_not_called()
+
+    def test_yaw_retries_once_then_returns_transient(self):
+        with patch.object(self.s, "player", side_effect=[sample(), sample(2), sample(4), sample(5)]), \
+                patch.object(self.s, "_turn", side_effect=YawTimeout()) as turn, \
+                patch.object(self.s, "send", return_value=ack(3)) as send:
+            result = self.s.track(VT)
+        self.assertEqual(result["outcome"], "yaw_unsettled")
+        self.assertEqual(turn.call_count, 2)
+        self.assertEqual(send.call_count, 1)
+        self.assertEqual(send.call_args.args[0]["buttons"], ["lb"])
 
     def test_missing_or_stale_state_cannot_clear_or_fire(self):
         for state in ({}, dict(sample(), status="dead"), dict(sample(), actors=[]),
@@ -69,6 +104,14 @@ class Combat(unittest.TestCase):
                     with self.assertRaisesRegex(RuntimeError, "fresh"):
                         method()
                 send.assert_not_called()
+
+    def test_nearby_includes_player_vitals_from_same_sample(self):
+        state = dict(sample(), health=0, max_health=1340, damage_events=1985)
+        with patch.object(self.s, "player", return_value=state) as player:
+            report = self.s.nearby()
+        player.assert_called_once_with()
+        for key in ("health", "max_health", "damage_events"):
+            self.assertEqual(report[key], state[key])
 
     def test_range_is_radial_and_friends_excluded(self):
         with patch.object(self.s, "player", return_value=sample(x=3, y=4)):

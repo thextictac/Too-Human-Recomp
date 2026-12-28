@@ -6,7 +6,7 @@ import argparse
 import math
 from pathlib import Path
 
-from playtest_autopilot import Session
+from playtest_autopilot import Session, YawTimeout
 
 
 def _valid_state(state):
@@ -46,7 +46,7 @@ def _stable_empty(session, state, radius):
 
 def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
            vertical_limit: float = 450, fire_polls: int = 30,
-           melee_range: float = 260) -> dict:
+           melee_range: float = 260, ruiner: bool = False) -> dict:
     """Engage nearby actors with fresh, pointer-stable telemetry and a hard action cap.
 
     ``ok`` is true only when two advancing telemetry samples both contain no
@@ -72,6 +72,8 @@ def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
 
     actions = []
     misses = {}
+    focus = None
+    weak_melee = 0
     for index in range(rounds):
         hostiles = Session._targets(state, radius)
         if not hostiles:
@@ -95,16 +97,34 @@ def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
                     "position": state["position"],
                     "next": "inspect nearby cells and a fresh screenshot"}
 
-        distance, target, dz, yaw = min(viable, key=lambda row: row[0])
+        # Finish testing a tactic on the same actor even if another moves closer.
+        distance, target, dz, yaw = next(
+            (row for row in viable if (row[1]["ptr"], row[1]["vt"]) == focus), viable[0])
         ptr, vt, hp_before = target["ptr"], target["vt"], target["hp"]
-        if distance < melee_range:
+        key = (ptr, vt)
+        if key != focus:
+            focus, weak_melee = key, 0
+        melee = distance < melee_range and weak_melee < 2
+        if ruiner and distance < melee_range:
+            ruiner = False
+            state = same_session(_step_state(session, session.tap("rb")))
+            actions.append({"kind": "ruiner", "ptr": hex(ptr)})
+            continue
+        if melee:
             event = session.move(rt=255, ry=26000 if index % 2 == 0 else -26000,
                                  polls=14)
             state = same_session(_step_state(session, event))
             actions.append({"kind": "melee", "ptr": hex(ptr), "distance": round(distance),
                             "dz": round(dz), "polls": 14})
         else:
-            state = same_session(session._turn(state, yaw))
+            try:
+                state = same_session(session._turn(state, yaw))
+            except YawTimeout:
+                state = same_session(session._combat_state(state["sequence"]))
+                actions.append({"kind": "yaw_unsettled", "ptr": hex(ptr)})
+                if _actor(state, ptr, vt):
+                    state = same_session(_step_state(session, session.recenter()))
+                continue
             target = _actor(state, ptr, vt)
             if target is None:
                 actions.append({"kind": "target_lost", "ptr": hex(ptr)})
@@ -130,18 +150,24 @@ def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
         state = same_session(state)
         current = _actor(state, ptr, vt)
         if current is None:
-            misses.pop(ptr, None)
+            misses.pop(key, None)
             actions.append({"kind": "target_gone", "ptr": hex(ptr),
                             "note": "verify with next fresh actor sample"})
             continue
+        if melee:
+            # Two weak bursts trigger aimed RT, even for 1-2 HP chip damage.
+            weak_melee = weak_melee + 1 if hp_before - current["hp"] <= 2 else 0
+            misses.pop(key, None)
+            if current["hp"] >= hp_before:
+                continue
         if current["hp"] < hp_before:
-            misses.pop(ptr, None)
+            misses.pop(key, None)
             actions.append({"kind": "damage", "ptr": hex(ptr),
                             "hp": [hp_before, current["hp"]]})
             continue
 
-        misses[ptr] = misses.get(ptr, 0) + 1
-        if misses[ptr] < 2:
+        misses[key] = misses.get(key, 0) + 1
+        if misses[key] < 2:
             continue
         distance, dz, _ = _bearing(state, current)
         if distance <= melee_range or abs(dz) > vertical_limit:
@@ -170,7 +196,7 @@ def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
         actions.append({"kind": "approach" if moved else "approach_blocked",
                         "ptr": hex(ptr), "distance_before": round(distance),
                         "position": state["position"]})
-        misses[ptr] = 0
+        misses[key] = 0
 
     state = same_session(session._combat_state())
     hostiles = Session._targets(state, radius)
@@ -185,6 +211,8 @@ def engage(session: Session, *, rounds: int = 12, radius: float = 3500,
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--execute", action="store_true",
                         help="send bounded combat inputs. Default only inspects nearby targets")
+    parser.add_argument("--ruiner", action="store_true",
+                        help="tap RB once on the first close target during execution")
     parser.add_argument("--rounds", type=int, default=12)
     parser.add_argument("--radius", type=float, default=3500)
 
@@ -205,4 +233,4 @@ def run(args) -> dict:
             {"ptr": hex(a["ptr"]), "vt": hex(a["vt"]), "hp": a["hp"],
              "distance": round(_bearing(state, a)[0]), "dz": round(_bearing(state, a)[1])}
             for a in targets], "position": state["position"]}
-    return engage(session, rounds=args.rounds, radius=args.radius)
+    return engage(session, rounds=args.rounds, radius=args.radius, ruiner=args.ruiner)

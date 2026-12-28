@@ -131,6 +131,22 @@ class AutopilotMovement(unittest.TestCase):
         self.assertIn("oscillation", text)
         self.assertLessEqual(len(fake.commands), 50)
 
+    def test_recovery_never_presses_a(self):
+        fake = FakeSession((0, 0, 0), wall_x=300)
+        with redirect_stdout(StringIO()):
+            ok = fake.go_to(3000, 0, tol=50, max_cycles=30, max_polls=16)
+        self.assertFalse(ok)
+        self.assertTrue(fake.commands)
+        self.assertTrue(all("a" not in (c["buttons"] or []) for c in fake.commands))
+
+    def test_explicit_jump_and_interact_still_press_a(self):
+        jump = FakeSession((0, 0, 0))
+        self.assertTrue(jump.go_to(300, 0, tol=30, jump=True, verbose=False))
+        self.assertTrue(any("a" in (c["buttons"] or []) for c in jump.commands))
+        interact = FakeSession((0, 0, 0))
+        interact.interact()
+        self.assertEqual(interact.commands[-1]["buttons"], ["a"])
+
     def test_short_max_polls_caps_probes_drives_and_recovery(self):
         fake = FakeSession((0, 0, 0), wall_x=60)
         with redirect_stdout(StringIO()):

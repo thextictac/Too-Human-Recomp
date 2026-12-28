@@ -94,6 +94,25 @@ class Combat(unittest.TestCase):
         self.assertIn("obstacle", result["next"])
         self.assertEqual(fake.actions.count("fire"), 2)
 
+    def test_weak_melee_switches_to_aimed_fire_on_same_actor(self):
+        for drop in (0, 1, 2):
+            samples = [state(seq=i+1, x=120, hp=hp) for i, hp in enumerate(
+                (100, 100-drop, 100-2*drop, 100-2*drop, 50, 50))]
+            for sample in samples[1:]:
+                sample["actors"].append(dict(sample["actors"][1], ptr=3, x=80))
+            fake = FakeSession(samples)
+            result = campaign_combat.engage(fake, rounds=3)
+            self.assertEqual(fake.actions, ["melee", "melee", "recenter", "fire"])
+            self.assertEqual(result["actions"][-1]["ptr"], "0x2")
+            self.assertEqual(result["actions"][-1]["kind"], "damage")
+            self.assertFalse(result["ok"])
+
+    def test_ruiner_is_once_and_costs_a_round(self):
+        fake = FakeSession([state(seq=i, x=100) for i in range(1, 5)])
+        fake.tap = lambda button: {"kind": button}
+        campaign_combat.engage(fake, rounds=2, ruiner=True)
+        self.assertEqual(fake.actions, ["rb", "melee"])
+
     def test_invalid_round_limit_is_rejected(self):
         with self.assertRaises(ValueError):
             campaign_combat.engage(None, rounds=0)

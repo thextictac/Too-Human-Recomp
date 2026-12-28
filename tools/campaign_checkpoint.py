@@ -7,6 +7,7 @@ import hashlib
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import time
@@ -17,23 +18,76 @@ SAVE_GLOB = "*/4D5307DE/00000001/TH1_SaveGame*/savegame.txt"
 EXCLUDED_DIRS = {"logs", ".git", "__pycache__"}
 EXCLUDED_NAMES = {"out.log", "launcher.log"}
 EXCLUDED_PREFIXES = ("player-state-at-",)
+REPO_ROOT = Path(__file__).resolve().parents[1]
+TRUSTED_BUILD_ROOT = REPO_ROOT / "port" / "out"
+LOADED_LIBRARIES = {"librexruntime.so", "librexgpu-xenos.so"}
+LAUNCHER_LOADED = re.compile(r"\[launcher\] Loaded (.+?)(?: \((?:build ID|SHA256) [^()]*\))?$")
+MAX_LAUNCHER_LOG_BYTES = 1024 * 1024
 
 
 def add_arguments(parser: argparse.ArgumentParser) -> None:
     parser.add_argument("--store", type=Path, required=True,
                         help="directory for unique verified snapshots")
     parser.add_argument("--build", type=Path,
-                        help="directory containing check_save (default configured build)")
+                        help="directory containing check_save "
+                             "(default: session build under port/out, then configured build)")
     parser.add_argument("--watch", type=float, default=0,
                         help="watch for changed stable saves for this many seconds")
     parser.add_argument("--interval", type=float, default=1,
                         help="seconds between watch samples")
 
 
-def _paths(build: Path | None):
+def _trusted_build(candidate: Path) -> bool:
+    """A recorded session must never select a checker outside local staged builds."""
+    checker = candidate / "check_save"
+    try:
+        return (candidate.is_relative_to(TRUSTED_BUILD_ROOT)
+                and candidate != TRUSTED_BUILD_ROOT and candidate.resolve() == candidate
+                and not checker.is_symlink() and checker.is_file() and os.access(checker, os.X_OK))
+    except (OSError, RuntimeError, ValueError):
+        return False
+
+
+def _infer_session_build(session: Path | None) -> Path | None:
+    if session is None:
+        return None
+    launcher = session / "run" / "launcher.log"
+    if launcher.parent.is_symlink() or launcher.is_symlink() or not launcher.is_file():
+        return None
+    try:
+        with launcher.open("rb") as stream:
+            text = stream.read(MAX_LAUNCHER_LOG_BYTES).decode("utf-8", errors="replace")
+    except OSError:
+        return None
+    # The last successful boot may follow several failed attempts.
+    for line in reversed(text.splitlines()):
+        match = LAUNCHER_LOADED.fullmatch(line.strip())
+        if match:
+            library = Path(match[1])
+            if library.name in LOADED_LIBRARIES and _trusted_build(library.parent):
+                return library.parent
+    return None
+
+
+def _paths(build: Path | None, session: Path | None = None):
     from launch import runtime_paths
     default_build, game_data, _ = runtime_paths()
-    return (build.expanduser().resolve() if build else default_build, game_data)
+    if build:
+        return build.expanduser().resolve(), game_data
+    inferred = _infer_session_build(session)
+    return (inferred if inferred is not None else default_build), game_data
+
+
+def _checker(build: Path) -> Path:
+    checker = build / "check_save"
+    if checker.is_file() and os.access(checker, os.X_OK):
+        return checker
+    stages = [str(path.parent) for pattern in ("*/check_save", "*/*/check_save")
+              for path in sorted(TRUSTED_BUILD_ROOT.glob(pattern)) if _trusted_build(path.parent)]
+    hint = "Pass --build DIR pointing to a build containing an executable check_save."
+    if stages:
+        hint += " Available builds include " + ", ".join(stages[:3])
+    raise ValueError(f"check_save is missing or not executable: {checker}. {hint}")
 
 
 def _save_files(profile: Path) -> list[Path]:
@@ -71,9 +125,7 @@ def _signature(profile: Path) -> dict[str, dict]:
 
 
 def validate_profile(profile: Path, build: Path, game_data: Path) -> str:
-    checker = build / "check_save"
-    if not checker.is_file() or not os.access(checker, os.X_OK):
-        raise ValueError(f"check_save is missing or not executable: {checker}")
+    checker = _checker(build)
     saves = _save_files(profile)
     result = subprocess.run([str(checker), str(game_data), *(str(p) for p in saves)],
                             check=False, capture_output=True, text=True, timeout=30)
@@ -102,11 +154,14 @@ def copy_profile(source: Path, destination: Path, *, pending=False) -> None:
     destination.chmod(0o700)
 
 
-def snapshot(profile: Path, store: Path, *, build: Path | None = None) -> dict:
+def snapshot(profile: Path, store: Path, *, build: Path | None = None,
+             session: Path | None = None) -> dict:
     """Copy, validate and atomically publish one new snapshot."""
     profile = profile.expanduser().resolve()
     store = store.expanduser().resolve()
-    build_path, game_data = _paths(build)
+    if session is None and profile.parent.name == "run":
+        session = profile.parent.parent
+    build_path, game_data = _paths(build, session)
     if profile == store or store.is_relative_to(profile):
         raise ValueError("snapshot store must be outside the source profile")
     before = _signature(profile)
@@ -140,7 +195,7 @@ def snapshot(profile: Path, store: Path, *, build: Path | None = None) -> dict:
         if pending.exists():
             shutil.rmtree(pending)
     return {"ok": True, "outcome": "snapshot_created", "profile": str(target),
-            "campaign_saves": copied}
+            "build": str(build_path), "campaign_saves": copied}
 
 
 def latest_profile(store: Path, *, build: Path | None = None) -> Path:
@@ -188,12 +243,10 @@ def run(args) -> dict:
             or args.watch < 0 or args.interval <= 0):
         raise ValueError("--watch must be nonnegative and --interval positive")
     if args.watch == 0:
-        return snapshot(profile, args.store, build=args.build)
+        return snapshot(profile, args.store, build=args.build, session=args.base)
 
-    build_path, game_data = _paths(args.build)
-    checker = build_path / "check_save"
-    if not checker.is_file() or not os.access(checker, os.X_OK):
-        raise ValueError(f"check_save is missing or not executable: {checker}")
+    build_path, game_data = _paths(args.build, session=args.base)
+    _checker(build_path)
     initial = _signature(profile)
     deadline = time.monotonic() + args.watch
     last = initial
@@ -234,4 +287,4 @@ def run(args) -> dict:
         last = stable
         candidate = None
     return {"ok": True, "outcome": "watch_finished", "snapshots": made,
-            "last_campaign_saves": last}
+            "build": str(build_path), "last_campaign_saves": last}
