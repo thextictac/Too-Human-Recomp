@@ -1,7 +1,8 @@
 # Too Human Port — Development Log
 
-Detailed chronological record of every error encountered, root cause, and fix.
-Companion to [PORT.md](PORT.md) (current status + run instructions).
+Chronological development record. Earlier entries describe the build and
+open questions at that time. For current work see the [port guide](PORT.md),
+[Ice Forest handoff](docs/DEEPSEEK-HANDOFF.md) and [test priorities](docs/KNOWN-ISSUES.md#10-priority-order).
 
 Format per entry: **SYMPTOM → ROOT CAUSE → FIX → EVIDENCE/PREVENTION**
 
@@ -945,7 +946,7 @@ Format per entry: **SYMPTOM → ROOT CAUSE → FIX → EVIDENCE/PREVENTION**
 ### E11. Benign stubs/warnings (no action needed yet)
 - `IoDismountVolumeByFileHandle(0x…) - stub` ×2 per boot — harmless.
 - `SDL GameControllerDB: file 'gamecontrollerdb.txt' does not exist` — fixed by
-  dropping [gamecontrollerdb.txt](port/out/build/linux-amd64-release/gamecontrollerdb.txt)
+  dropping `gamecontrollerdb.txt`
   (488 mappings) next to the binary. Input untested in-game.
 - `VulkanTextureCache: k_Cr_Y1_Cb_Y0_REP … fallback format` — informational.
 - `VulkanPresenter: Presentation … dropped as … outdated` at mode switches —
@@ -4279,6 +4280,92 @@ Health lock was active; player finished at LVL 17 / HP 1266.
 - `toohuman-ch2-w0209-start-20261224` — `66d16df1…f4b9` (autosave with
   `CHK_ICE_FOREST_2`, w02_09 landing)
 
+## Sessions 93–94 — 2026-12-24/25 (w02_09 → w02_10a → w02_11; Cyberspace Lift gate; valid w02_11 save; stopped)
+
+Run19/20 played continuously from the `w02_09` snapshot without teleporting for
+navigation.
+
+- **Main-route progression.** Cleared `w02_09_Tree_Forest_pers`, completed the
+  full `w02_10a_Tree_Forest_pers` route/boss, cleared the C3 arena, and
+  transitioned into `w02_11_Tree_Forest_pers` with **`CHK_ICE_FOREST_3`**
+  (`GAME_F_IF_WELL_1`, `GAME_F_IF_WELL_2`, `GAME_F_LIFT_POWER_ACTIVE` and
+  `GAME_F_PUSH_POWER_ACTIVE` active; health 1303).
+  - `toohuman-ch2-w0209-run19-20261224` — end-of-run19 save
+    `0d3a6e09f969178be9fe72d5ef3beb98f778a368f3116ada2a35218a8bd27521`
+    (position `(-218810.95,-127367.88,31269.15)`, 36 flags).
+  - `toohuman-ch2-w0210a-c3done-20261225` — `w02_10a` snapshot save
+    `aef533b24213c1a17886bc0d2c7b158d988286f799309ac9444af0bfd213820d`
+    (position `(-192725.02,-150910.17,32709.16)`, 38 flags incl. LIFT/PUSH).
+  - `toohuman-ch2-w0211-enter-20261225` — `w02_11` entry save
+    `c2bd78f4dfd97e72c07e75f03f0788b30ce4edb1b06a53fcbbd1b296848f238d`
+    (savegame written at 15:09 local; 38 flags, no `IF_WELL_3`; cold reload
+    untested).
+- **Outdoor `w02_11` traversal.** Walked the D03 nav route to the forest well,
+  cleared the hostile grunts, and activated the well interaction. Walking into
+  the well prompt at `(-163096.88,-151637.19,34270.48)` and pressing A entered
+  story Cyberspace `w02_c3_section11_art_D00` at
+  `PlayerStart (13846,7428.027,-18.657)` (map telemetry remains
+  `w02_11_Tree_Forest_pers`). The well can be re-entered from the same outdoor
+  prompt after exiting.
+- **Cyberspace Lift gate solved.** The pad at `(11332,6937,-140)` is the Lift
+  power/focus pad, not an A-press switch. Standing on it, facing the golden
+  gate/tree at `(11052,7284)`, recentering with **LB**, and holding **LT**
+  (Lift) for ~12 polls produced a white flash and opened the golden gate
+  (`InterpActor 5833fcaa`, sequence `SeqAct_Interp 17cb588b`). Pressing A at
+  the gate only jumped, and LT aimed at the gate did nothing. The gate remains
+  open after leaving and re-entering Cyberspace. The event chain also references
+  `SeqAct_Interp 17cb588b`'s camera/remote `01ed8e60` (outdoor bridge) and tree
+  emitters; `b3f2c9f5` is a Matinee camera actor, not the door.
+- **Game flag id evidence.** Strings/registry order plus live flags identify
+  `0x88 GAME_F_PUSH_POWER_ACTIVE`, `0x89 GAME_F_LIFT_POWER_ACTIVE`,
+  `0x8a GAME_F_SUMMON_FIRE_POWER_ACTIVE`, `0x8b
+  GAME_F_WALK_ON_WATER_POWER_ACTIVE`; `GAME_F_IF_WELL_1..3` are `0x68..0x6a`,
+  and `GAME_F_IF_WELL_4` is `0x96` (other known ids in
+  `docs/DEEPSEEK-HANDOFF.md`). Only `GAME_F_IF_WELL_3` was added during run20;
+  LIFT and PUSH were already active before entering Cyberspace.
+- **Outdoor bridge still blocked (unresolved).** Exited Cyberspace near the
+  spawn spill and landed outdoors at `(-163204,-151335,34270)`. Walked the D03
+  route north to `(-162560,-145468,34252)`; the player stalled at the bridge
+  near-side and a giant obelisk remained visible ahead. The bridge
+  `InterpActor 05e79970 (-162582,-144830,34364)` and obelisk
+  `(-162525,-144061,34302)` therefore appear not to have changed, despite the
+  Cyberspace golden gate being open. It is unresolved whether the gate
+  sequence needs its cutscene/interp to finish, whether remote `01ed8e60`
+  requires another step, or whether there is additional progression beyond the
+  gate. (Outdoor tree/bridge listeners were traced previously: `D00:3bfc20f6`
+  / remote `01ed8e60` → `SeqAct_Interp 912e7728` on bridge `05e79970`, destroying
+  obelisk `cb4e7115`.)
+- **Trail beyond the open Cyberspace gate is blocked.** Re-entered Cyberspace
+  from the outdoor well, confirmed the golden gate was still open, and walked
+  through it. The path stalls at rocks around `(10864,7283,-52)` to
+  `(10886,7301,-54)`: `go_to` oscillates, and jumping/strafe attempts cannot
+  climb the trail gap. Nearby `SK_CharacterBlockingVolume` actors were not
+  found at the stall point; local colliders are static rock meshes
+  (`3c4a2ead`, `1511420e`, `6d5a072b`, `bce58f9a`, `62a1b366`, `a38aa733`).
+  The player remained at `(10884.20,7300.51,-53.99)` at shutdown.
+- **Save result corrected.** The pause-ring save action at 17:31 local changed
+  `TH1_SaveGame0/savegame.txt` at 17:31:31 (10528 used bytes, prior save 10512);
+  `check_save` reports **`OK (campaign, 10528 used bytes)`**. The harness
+  reported `Save Game did not produce a verified campaign save write` because
+  its confirmation-screen matcher still saw the dialog after the write — a
+  false negative. Final snapshot
+  `toohuman-ch2-w0211-gate-open-20261225` holds this valid save
+  (`3fcf6dbc64232dedc50ff25ed3e4ef08e7a0ad8de05f533cc4ba90ab296a49f9`),
+  checkpoint map `w02_11_Tree_Forest_pers`, 39 flags, health 1303, plus
+  `out.log`, logs and `player-state-at-close.json`. **Cold reload of this save
+  is untested**; it was written while in Cyberspace, so expect a `w02_11`
+  checkpoint spawn and possible loss of the Cyberspace-only `IF_WELL_3`
+  runtime flag.
+- **Telemetry.** `cells` remained `[]` with build
+  `iceforest-thunks-20261224b`. Static diagnosis:
+  `port/src/playtest_state.cpp:288-295` rejects categories whose `num > 256`;
+  live category 5 has `num=2118` and is skipped, and the loop stops at category
+  10 before category 11 (`num=2`). No code fix was applied.
+- **Shutdown.** Killed game pid `4013687` with SIGTERM after per-user request
+  (after the save was written); playtest runner and FIFO keeper exited. No
+  game/playtest/Xvfb processes remain. Snapshot layout was normalized to match
+  the other profile snapshots (profile files at the snapshot root).
+
 ## December 27 — Offline campaign and tooling review
 
 Runs 27 and 28 loaded the run 26 stair snapshot with 1,321 health near
@@ -4305,3 +4392,24 @@ of run 28 was reached after its last campaign write.
   SAVE GAME dialogs matched and two SAVE & QUIT dialogs were rejected.
   Live validation of the new build, inputs and save flow is pending.
   See [the handoff](docs/DEEPSEEK-HANDOFF.md) for the next run.
+
+## December 27 — Campaign toolkit and documentation
+
+Commit `d02673b` brings eight tools together in [campaign.py](tools/campaign.py).
+The [guide](docs/CAMPAIGN-TOOLS.md) covers the full session workflow. The
+runner records decision delays and development pose requests separately.
+Adjacent legs reuse steering calibration. New profile copies omit inherited
+logs, reducing the stair copy from 356 MB to 2.1 MB with both save files
+byte-identical.
+
+The offline suite passed 117 tests including the native checkers. The
+three-leg simulation used seven controller inputs instead of fifteen.
+Run 28 contained 3,463 actions and three large jumps. A two-second legacy
+cap removed 5,421 seconds of recorded delays. Live route completion and
+elapsed-time improvements remain unverified.
+
+The [directory entry](.recomp.json) now identifies the USA executable.
+The board had displayed the earlier `w02_07` save digest as a game hash.
+Keep checkpoint hashes in the handoff and leave the executable check in
+the README. The [directory specification](https://recomp.fyi/spec) defines
+`playable` as requiring a full playthrough. Keep `in-progress` until then.

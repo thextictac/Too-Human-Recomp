@@ -1,23 +1,32 @@
 # Campaign checkpoints
 
-Manual save games captured during development, ordered by campaign progress.
-Each directory is a complete user-data root (profile + `TH1_SaveGame0`) and can
-be used directly as `TOOHUMAN_USER_DATA_ROOT`.
-
-Restore one for a run:
+These eight Chapter 1 fixtures each contain a user profile and campaign
+slot. Use a copy so a game write cannot change the tracked fixture.
+From the repository root, validate a checkpoint without launching the game.
 
 ```bash
-./tools/restore_checkpoint.sh 08-serpent-vault-and-ch1-finale
-./tools/launch.py 0
+export TOOHUMAN_BUILD_DIR="$PWD/port/out/build/linux-amd64-release"
+BASE=$(mktemp -d /tmp/toohuman-checkpoint.XXXXXX) || exit 1
+export BASE
+python3 tools/campaign.py resume --profile 07-frozen-plaza
 ```
 
-The script copies the checkpoint into `port/userdata` (the launcher default),
-so back up that directory first if it holds a character you want to keep. Pass a
-second argument to restore somewhere else instead:
+Build [check_save](../PORT.md#offline-checks) first. To start a copied
+session when ready, repeat the last command with `--execute --wait-ready`.
+See the [campaign guide](../docs/CAMPAIGN-TOOLS.md) for save and shutdown.
+
+For a standalone copy choose a **new destination**. The restore script
+defaults to `port/userdata` and can delete an existing profile there.
+It also follows destination symlinks. Use a fresh parent directory and
+a child path that does not exist.
 
 ```bash
-./tools/restore_checkpoint.sh 07-frozen-plaza /tmp/kilo/toohuman-userdata-test
+scratch=$(mktemp -d /tmp/toohuman-restore.XXXXXX) || exit 1
+./tools/restore_checkpoint.sh 07-frozen-plaza "$scratch/profile"
 ```
+
+Set `TOOHUMAN_USER_DATA_ROOT` to `"$scratch/profile"` for that launch.
+The launcher creates `toohuman.toml` on first use.
 
 | Directory | Save sha256 (short) | Where it resumes |
 | --- | --- | --- |
@@ -30,14 +39,10 @@ second argument to restore somewhere else instead:
 | `07-frozen-plaza` | `84f767de456e` | Frozen plaza before the serpent gate |
 | `08-serpent-vault-and-ch1-finale` | `46cd443d6bab` | Older route with a `w01_03_Garage_Tram_pers` checkpoint. Session 59 recorded cinematics after walking through the gate. |
 
-The December 10 test reached the `w01_09_c3wellroom_pers` checkpoint on the
-same machine. See the [DeepSeek handoff](../docs/DEEPSEEK-HANDOFF.md) for the
-local snapshot and the remaining Chapter 1 route. A cold reload into Chapter 2
-gameplay still needs verification.
+The hashes identify the campaign slot in each fixture. Check the map
+after Continue Campaign. A folder name describes the original test and can
+differ from the location restored by the game.
 
-These are the user's own play progress, not game assets; the repository still
-contains no original game content.
-
-These directories contain only the profile and save files; they do not carry a
-`toohuman.toml`. The launcher seeds one with the recommended defaults on first
-use, and any settings you pick in the F4 overlay are saved there for that root.
+Later tests defeated GRNDL-1 and verified Chapter 2 reloads in Aesir
+Airport and Ice Forest through `w02_11`. Those later snapshots are local.
+See the [current handoff](../docs/DEEPSEEK-HANDOFF.md) for paths and evidence.

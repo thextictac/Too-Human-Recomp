@@ -1,25 +1,36 @@
 # Input recordings and playtest routes
 
+## JSON routes
+
 Run [hall-of-heroes-smoke.json](hall-of-heroes-smoke.json) with
 `./tools/playtest.py run recordings/hall-of-heroes-smoke.json` to open the Hall
 of Heroes checkpoint and send movement and attack inputs. The output directory
 contains screenshots and logs for verification. See [PORT.md](../PORT.md#unattended-playtests)
 for requirements and route commands.
 
-The legacy `.input` recordings are pad traces. Each file is one
-`buttons lx ly rx ry lt rt` hex line per poll, produced with
-`TOOHUMAN_INPUT_RECORD`.
-
-Replay one:
+To compile a recording offline, set `BASE` to the directory containing
+`run/route.json` and `run/steps.jsonl`. Use a new output file.
 
 ```bash
-TOOHUMAN_INPUT_REPLAY=recordings/03-chapter1-finale-to-ch2-title.input \
-  ./tools/launch.py --mute 0
+python3 tools/campaign.py --base "$BASE" replay --output "$BASE/review.json"
 ```
 
-Use the same user data root the recording was made against, or the run will
-diverge at the first menu prompt. These traces advance by controller poll and
-can desynchronize when boot or loading timing changes.
+The compiler preserves explicit waits and observed loading transitions,
+removes recorded gameplay decision time and inserts map and flag checks.
+Old delays stay intact unless you supply `--legacy-delay-cap`. That option
+can shorten intentional waits. Review warnings about jumps, mismatched
+events and `poses.jsonl` before replaying. A slice still starts from the
+original checkpoint. A completed recipe confirms the inputs ran. Inspect
+the game state or add a [visual goal](../PORT.md#verify-a-route-one-landmark-at-a-time)
+to check the outcome.
+
+## Legacy pad traces
+
+Each `.input` file contains one `buttons lx ly rx ry lt rt` hex line per
+controller poll. Record with `TOOHUMAN_INPUT_RECORD` and replay with
+`TOOHUMAN_INPUT_REPLAY`. Use absolute paths and a disposable copy of the
+original starting profile. Boot and load timing can change the outcome.
+The third file contains only neutral inputs despite its filename.
 
 | File | Polls | Covers |
 | --- | --- | --- |

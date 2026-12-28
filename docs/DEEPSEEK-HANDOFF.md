@@ -2,11 +2,15 @@
 
 ## Resume from the Ice Forest stair save (runs 23–28, December 27)
 
-The game is closed. Start a fresh copy only when asked to resume.
+**Last review, December 27, 2026.** Run 28 ended. Check for a newer
+session before starting a fresh copy, and launch only when asked to play.
+The next goal is to explain the stalled damage phase around Z 49,104.
+Use the [open issues](KNOWN-ISSUES.md#10-priority-order) for the test order.
 Use the [campaign tools](CAMPAIGN-TOOLS.md) to inspect recorded runs,
 start a copied session with one command or preserve a verified snapshot.
 The [quickstart](PLAYTEST-QUICKSTART.md) also covers manual startup.
-Set these variables from the repository root. The staged build includes the run 23 callback and the new
+Set these variables from the repository root. Both paths are local to the
+development machine. The staged build includes the run 23 callback and the new
 cell scan. It passed offline checks and still needs a live gameplay check.
 
 ```bash
@@ -29,6 +33,19 @@ th_build="$PWD/port/out/iceforest-20261227"
   `summary.json` showed zero guest faults and no unregistered calls.
   The last telemetry at `(-167228,-202494,55632)` is useful for diagnosis.
   It is not a saved resume point.
+
+### Review the encounter offline
+
+These commands read the local recordings if still available. The first
+shows the long idle period. The second locates the guest call by timestamp.
+The third renders the frame just before the first HP drop.
+
+```bash
+review=$(mktemp -d /tmp/toohuman-encounter.XXXXXX) || exit 1
+python3 tools/campaign.py --base /tmp/kilo/ch2-run28 watch
+python3 tools/campaign.py --base /tmp/kilo/ch2-run23 diagnose
+python3 tools/campaign.py --base /tmp/kilo/ch2-run23 minimap --step 5368 --radius 2400 --output "$review/arena.png"
+```
 
 ### Reproduce the first four damage events
 
@@ -74,9 +91,122 @@ The one unregistered call at `0x824D6DD0` occurred between steps 9069 and
 9070 by frame timestamps. Check for recurrence on the staged build. Its
 relationship to progression is unknown.
 
+## Archive
+
+Everything below records prior sessions. The older commands, paths and
+coordinates describe their original runs. Use the stair snapshot above for
+current work. The session 92 roof puzzle was solved by targeting horizontal
+drums. The run 20 gate save subsequently reloaded in runs 21–23.
+
+## Historical notes from the gate-open save (sessions 93–94)
+
+At the end of run 20 the latest snapshot was
+`~/.local/share/kilo/toohuman-ch2-w0211-gate-open-20261225` (Bio Engineer,
+health 1303, checkpoint map `w02_11_Tree_Forest_pers`, all six checkpoint
+flags `CHK_HALL_OF_HEROS_1..3` + `CHK_ICE_FOREST_1..3`, 39 game flags). Its
+savegame (`B13EBABEBABEBABE/4D5307DE/00000001/TH1_SaveGame0/savegame.txt`,
+mtime 17:31:31 local) has SHA-256
+`3fcf6dbc64232dedc50ff25ed3e4ef08e7a0ad8de05f533cc4ba90ab296a49f9`;
+`check_save` reports **`OK (campaign, 10528 used bytes)`**. The snapshot also
+holds `out.log` (68 MB), `logs/` and `player-state-at-close.json`. Runs 21–23 subsequently
+reloaded at `(-173082,-154361,34209)` with 38 flags. The Cyberspace entry
+flag `GAME_F_IF_WELL_3` was absent at spawn.
+
+**The game is closed at the user's request.** Game pid `4013687` was killed
+with SIGTERM after the save was written; the playtest runner and FIFO keeper
+exited. No game/playtest processes remain. Do not restart until the user asks
+to resume.
+
+### Run 20 campaign position
+- Run19/20 cleared `w02_09` and `w02_10a` (including the C3 arena), entered
+  `w02_11_Tree_Forest_pers`, and reached the forest well via the D03 nav route
+  after clearing the grunts.
+- Outdoor well prompt is at `(-163096.88,-151637.19,34270.48)` (well actor
+  `a3f7fe34` at `(-163264,-151616,34416)`); pressing A enters
+  `w02_c3_section11_art_D00` at `PlayerStart (13846,7428.027,-18.657)`.
+- **The Cyberspace Lift gate is open and persists across exit/re-entry.**
+  On the Lift pad `(11332,6937,-140)` (hit volume centre): stand still, face the
+  golden door/tree `(11052,7284)`, tap **LB** to recenter, hold **LT** for
+  ~12 polls until the white flash; the white flash and gate opening were
+  captured in `/tmp/kilo/ch2-run20/run/frame-19831.png`–`19834.png`. Pressing
+  A on the pad only jumps; LT aimed at the door does nothing.
+- Beyond the open gate, the trail to `(10877,7294,-53.1)` is blocked by rocks
+  around `(10864,7283,-52)`–`(10886,7301,-54)`. `go_to` oscillates and jump /
+  strafe cannot climb the gap; no `SK_CharacterBlockingVolume` was found at the
+  stall point, only static rock meshes (`3c4a2ead`, `1511420e`, `6d5a072b`,
+  `bce58f9a`, `62a1b366`, `a38aa733`).
+- **Outdoor bridge is still blocked.** After exiting Cyberspace and walking
+  D03 north to `(-162560,-145468,34252)`, the player stalls before the bridge
+  and the giant obelisk remains visible ahead. Bridge `InterpActor 05e79970`
+  (`(-162582,-144830,34364)`) and obelisk `(-162525,-144061,34302)` appear not
+  to have changed, despite the open Cyberspace gate. Cause unresolved.
+
+### Key `w02_11`/Cyberspace facts
+- Door `InterpActor 5833fcaa` at `(11052,7284,-160)`; opened by
+  `SeqAct_Interp 17cb588b` (sequence `b8091324`, camera `0bc5d027`/camera actor
+  `b3f2c9f5`, remote `40277a77`). The sequence also references remote
+  `01ed8e60`; outdoor listener `D00:3bfc20f6` → `SeqAct_Interp 912e7728` on
+  bridge `05e79970` → destroys obelisk `cb4e7115` and toggles volume
+  `41f4b3f1`.
+- Lift pad: hidden `ATH1HiddenVolume 1819f8e1` at `(11332,6937,-140)` (visual
+  `StaticMeshActor e97d668c`); EnterVolume `376c4ee0` runs `ModifyProperty
+  0x20000` and `TH1SeqAct_GameFlags 9e08ee43` pin2 flag `0x89`
+  (`GAME_F_LIFT_POWER_ACTIVE`). EnterVolume `468bccf4` sets bool `cad574f4`.
+  GameFlags pin2 currently reads as the normal set/grant input (unverified at
+  runtime); many power-pad EnterVolumes connect to pin2/`0x88`–`0x8a`.
+- Flipped flag: only `GAME_F_IF_WELL_3` was added in run20 (38→39). LIFT and
+  PUSH were already active before entering Cyberspace.
+- Game flag ids from strings/registry order + live flags:
+  `0x68/0x69/0x6a = GAME_F_IF_WELL_1/2/3`; `0x88 = PUSH_POWER_ACTIVE`,
+  `0x89 = LIFT_POWER_ACTIVE`, `0x8a = SUMMON_FIRE_POWER_ACTIVE`,
+  `0x8b = WALK_ON_WATER_POWER_ACTIVE`; `0x96 = IF_WELL_4`,
+  `0x9d = IF_NIDHOGG02_EXTINGUISH`, `0x9e = IF_NIDHOGG01_EXTINGUISH`,
+  `0xa0 = IF_LIFTGATE01_RAISED`, `0xa3 = IF_PUSHGATE01_USED`.
+- Telemetry `cells` is still `[]` with build `iceforest-thunks-20261224b`.
+  Static cause: `port/src/playtest_state.cpp:288-295` rejects categories with
+  `num > 256` (live category 5 had `num=2118`) and stops at category 10
+  before category 11 (`num=2`). No fix applied.
+- Harness `s.save()` returned a false-negative `Save Game did not produce a
+  verified campaign save write`, but the save did write at 17:31:31 and
+  `check_save` confirms it. Always verify `savegame.txt` stat/hash plus
+  `check_save`, not just the harness message.
+- Research/tools: `/tmp/kilo/ch2-run20/` (frames 19831+, final `out.log`,
+  `run/player-state.json`, `run/logs`); `/tmp/kilo/w0211_research/` (`w11.py`,
+  `trace_w11.py`, `events_all.txt`, `events_pers.txt`, `nav11.py`,
+  `c3/c3parse.py`, `trace_c3.py`, `events_pers_s11.txt`).
+
+### Historical run 20 command
+```bash
+th_profile="$HOME/.local/share/kilo/toohuman-ch2-w0211-gate-open-20261225"
+th_session=$(mktemp -d /tmp/toohuman-ch2-w0211.XXXXXX)
+th_build="$PWD/port/out/iceforest-thunks-20261224b"
+TOOHUMAN_BUILD_DIR="$th_build" SDK_LIB="$th_build"   ./tools/playtest.py session "$th_profile" --telemetry --lock-health \
+  --output "$th_session/run"
+```
+Use build `iceforest-thunks-20261224b` (`toohuman`, `check_save`, etc. in
+`port/out/`). It adds the manager-based `cells` scan on top of
+`iceforest-thunks-20261223` (AN-11/12/14 thunks) and
+`20261219` (AN-9/10). If rebuilding, pass
+`-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` explicitly with the llvm-shim
+compilers; otherwise the binary is unoptimized (~254 MB).
+
+### Recent snapshots (profile dirs under `~/.local/share/kilo/`; savegame SHA-256)
+- `toohuman-ch2-w0211-gate-open-20261225` — `3fcf6dbc…6a49f9`; final valid
+  `w02_11` campaign save written in Cyberspace at 17:31:31, 39 flags, health
+  1303, `CHK_ICE_FOREST_3`. Reloaded in runs 21–23.
+- `toohuman-ch2-w0211-enter-20261225` — `c2bd78f4…8f238d`; `w02_11` entry
+  save at 15:09, 38 flags (no `IF_WELL_3`); cold reload untested.
+- `toohuman-ch2-w0210a-c3done-20261225` — `aef533b2…3820d`; `w02_10a` after
+  C3 arena, position `(-192725.02,-150910.17,32709.16)`, 38 flags incl.
+  LIFT/PUSH and `CHK_ICE_FOREST_3`; cold reload untested.
+- `toohuman-ch2-w0209-run19-20261224` — `0d3a6e09…a27521`; end-of-run19 save
+  at `w02_09`, 36 flags.
+- Older verified snapshots (`w02_07`/`w02_08`/`w02_05` etc.) remain in the
+  historical notes below and in `~/.local/share/kilo/`.
+
 ## Historical resume notes — `w02_07` (pre-w02_09; Sessions 83–92)
 
-Start in the repository root. The latest durable snapshot is
+At the time, the latest durable snapshot was
 `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-final-20261223` (Bio
 Engineer, LVL 15, health 1228, `Stout Support Rifle of Explosion` Dmg 16
 equipped, `checkpoint_map w02_07_Tree_Forest_pers`). Last position before the
@@ -351,7 +481,7 @@ and cap input bursts at ≤12–20 polls. `go_to` also overshoots on ramps.
   at 03:06:10; new unregistered call `0x823E6968` once at 04:48:28
   (`guest_lr=0x824E912C`, `r3_vptr=0x82147EB8`), tracked as AN-12.
 
-## Next checks
+## Historical checks for the four-cell arena
 
 1. **Resume the four-cell arena (`4cell-final-20261223`).** The unresolved
    progression step is destroying 4 of the 8 ring energy cells (`0x62e25602` =
@@ -454,8 +584,8 @@ only as development diagnostics, not to advance the campaign.
   `/tmp/kilo/ch2-run9/run/logs/launch-235jz_qz/toohuman.log` (Session 83,
   zero guest faults, 7 unregistered calls). Final run9 state JSON:
   `/tmp/kilo/ch2-run9/player-state-at-close.json`.
-- Snapshots: `toohuman-ch2-iceforest-w0207-gauntlet-20261220` (current;
-  manual `329e2324…39a2`; cold reload not yet tested),
+- Snapshots: `toohuman-ch2-iceforest-w0207-gauntlet-20261220` (manual
+  `329e2324…39a2`, cold reload verified in session 91),
   `toohuman-ch2-iceforest-w0207-south-20261220` (autosave `171594c2…7aaa`),
   `toohuman-ch2-iceforest-w0207-20261220` (autosave `33847c51…af91`),
   `toohuman-ch2-iceforest-cyberspace-20261219` (reload verified to w02_05
@@ -471,9 +601,9 @@ only as development diagnostics, not to advance the campaign.
   `toohuman-w01_11-grndl-20261214` (fight start),
   `toohuman-w01_11-grndl-fight-20261214` (engaged boss).
 
-## Session 92 live handoff (2026-12-24)
+## Session 92 archived handoff (2026-12-24)
 
-**Current live process:** run18 `/tmp/kilo/ch2-run18/run`, FIFO
+**Former session (closed)** — run18 `/tmp/kilo/ch2-run18/run`, FIFO
 `/tmp/kilo/ch2-run18/stdin`, log `/tmp/kilo/ch2-run18/out.log`; build
 `port/out/iceforest-thunks-20261224` (old cells scan). Player at w02_09
 circular arena center `(-218998,-125635,z31269)` (approx; last roll/data
@@ -503,7 +633,7 @@ bridge/ice tunnel gauntlet → gap jump → `w02_09_Tree_Forest_pers` with
   center obelisk / arena exit; `GAME_F_TROLL_BAY_ROOF_COLLAPSED`).
 - Earlier baseline `toohuman-ch2-iceforest-4cell-final-20261223`.
 
-**Next steps.**
+**Session 92 follow-up at the time**
 1. In w02_09 circular arena, destroy the revealed central energy cell
    (`RT+ry=32000` hold from a clear line; cell is horizontal double-drum at
    ~`(-21899x,-1256xx,z~3127x)`). Watch for incoming waves; Ruiner/melee
@@ -531,3 +661,71 @@ bridge/ice tunnel gauntlet → gap jump → `w02_09_Tree_Forest_pers` with
    arena view), `w0208_circle_center.png`, `w0209_centercell_b1.png`.
    Extracted w02_09 packages are in `/tmp/kilo/aw0209/`; hidden arena01
    packages in `/tmp/kilo/aw02arena01/`.
+
+## Historical sessions 93–94 handoff (2026-12-25)
+
+These notes followed the closure of run 18.
+Run 20 loaded the run 19 `w02_09` snapshot and ended in Cyberspace at
+`(10884.20,7300.51,-53.99)` with the golden Lift gate open and a valid
+`w02_11` pause-ring save written at 17:31:31. The game was then stopped at the
+user's request. The December 27 section at the top supersedes these instructions.
+
+**Original run 20 follow-up list (historical)**
+1. Cold-reload the new `toohuman-ch2-w0211-gate-open-20261225` snapshot in a
+   fresh process to verify where Continue Campaign spawns (`w02_11` checkpoint
+   expected), whether 39 flags / health 1303 / `CHK_ICE_FOREST_3` survive, and
+   whether `GAME_F_IF_WELL_3` is dropped (it is a Cyberspace entry flag; AN-6
+   behaviour). The save was written in Cyberspace, so treat the spawn point as
+   untested until then.
+2. Decide the correct `w02_11` tree/bridge progression. The open Cyberspace
+   gate does **not** yet appear to open the outdoor bridge: D03 north stops at
+   `(-162560,-145468,34252)` with bridge `InterpActor 05e79970
+   (-162582,-144830,34364)` still blocking and giant obelisk
+   `(-162525,-144061,34302)` visible. Re-check the outdoor bridge before
+   assuming the gate solved it.
+3. Find how to pass the rock choke beyond the open gate:
+   `(10877,7294,-53.1)` is reachable; `(10864,7283,-52)`–`(10886,7301,-54)`
+   blocks forward movement. No local `SK_CharacterBlockingVolume`; static rock
+   meshes `3c4a2ead`, `1511420e`, `6d5a072b`, `bce58f9a`, `62a1b366`,
+   `a38aa733` are the local colliders. Try an alternate approach/side route or
+   locate the intended tree interaction (the event graph may require a
+   completed door interp/cutscene or a second trigger beyond the gate before
+   remote `01ed8e60` / `SeqAct_Interp 912e7728` fires).
+4. When convenient, fix `CellsJson` in `port/src/playtest_state.cpp:288-295`:
+   `scan` rejects `num > 256` (category 5 had `num=2118`) and the category
+   loop ends at 10 before category 11 (`num=2`). Verify `cells` becomes
+   non-empty on a fresh run.
+5. Trust save writes by file evidence, not `s.save()` alone: run20's
+   `s.save()` returned `Save Game did not produce a verified campaign save
+   write` though `savegame.txt` changed and `check_save` reported
+   `OK (campaign, 10528 used bytes)`. Check stat/hash before/after plus
+   `check_save`; capture the screen before pressing A if a dialog remains.
+
+**Inputs / coordinates**
+- Outdoor forest well prompt: `(-163096.88,-151637.19,34270.48)`; well actor
+  `a3f7fe34 (-163264,-151616,34416)`; A → Cyberspace spawn
+  `(13846,7428.027,-18.657)`.
+- Lift pad hit volume `ATH1HiddenVolume 1819f8e1 (11332,6937,-140)`; stand on
+  pad, face gate `(11052,7284)`, LB recenter, hold LT ~12 polls. Gate
+  `InterpActor 5833fcaa`, sequence `17cb588b`; camera `0bc5d027`/actor
+  `b3f2c9f5`; remote `40277a77`/`01ed8e60`.
+- Gate sequence chain: `SeqCond_CompareBool 1f0e1a94` tests bool
+  `cad574f4`; true branch runs `SeqAct_Interp 17cb588b`, camera `0bc5d027`,
+  remote `40277a77` and sequence `b8091324`. Pad EnterVolume `376c4ee0` runs
+  `ModifyProperty 0x20000` + `TH1SeqAct_GameFlags 9e08ee43` pin2 flag `0x89`
+  (`GAME_F_LIFT_POWER_ACTIVE`); EnterVolume `468bccf4` sets bool
+  `cad574f4=false` with `ModifyProperty 0x10000`. Children of `9e08ee43`
+  include SetBool `278f9d7d` (`cad574f4=true`), Destroy `02db6202`, camera and
+  sound. Pin2 semantics are still inferred, not runtime-probed.
+- Outdoor bridge chain: listener `D00:3bfc20f6` remote `01ed8e60` →
+  `SeqAct_Interp 912e7728` on bridge `05e79970`, destroys obelisk `cb4e7115`,
+  toggles interaction volume `41f4b3f1`, plays sounds.
+- **Flag ids:** `0x68 IF_WELL_1`, `0x69 IF_WELL_2`, `0x6a IF_WELL_3`,
+  `0x88 PUSH_POWER_ACTIVE`, `0x89 LIFT_POWER_ACTIVE`,
+  `0x8a SUMMON_FIRE_POWER_ACTIVE`, `0x8b WALK_ON_WATER_POWER_ACTIVE`,
+  `0x96 IF_WELL_4`, `0x9d IF_NIDHOGG02_EXTINGUISH`,
+  `0x9e IF_NIDHOGG01_EXTINGUISH`, `0xa0 IF_LIFTGATE01_RAISED`,
+  `0xa3 IF_PUSHGATE01_USED`. Run20 added only `GAME_F_IF_WELL_3` (38→39).
+- Server-side timing evidence: first `w02_11` telemetry is out.log line 18333
+  (38 flags, no `IF_WELL_3`); first `IF_WELL_3` is line 18853 at Cyberspace
+  entry.

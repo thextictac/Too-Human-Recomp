@@ -4,134 +4,144 @@
 ![Platform](https://img.shields.io/badge/platform-Linux-blue)
 ![Recompilation](https://img.shields.io/badge/recompilation-ReXGlue-informational)
 
-An unofficial static recompilation project for **Too Human** (2008), originally released for the Xbox 360 by Silicon Knights.
+An unofficial native Linux port of **Too Human** (2008) for Xbox 360.
+[ReXGlue](https://github.com/rexglue/rexglue-sdk) translates the original
+PowerPC executable into native code for x86-64. The runtime provides Xbox
+services, Vulkan rendering and SDL audio.
 
-The goal is to bring Too Human to modern PCs as a native application, starting with Linux x86-64. The project uses [ReXGlue](https://github.com/rexglue/rexglue-sdk) to translate the original PowerPC executable into native host code, with a compatibility runtime and Vulkan graphics backend.
+**Source build required.** You need your own extracted USA retail disc.
+The project is still in development. A start-to-finish playthrough remains
+unverified.
 
-## Project goals
-
-This is a **static recompilation** of the original game, not an emulator and not a gameplay rewrite: the original PowerPC game logic runs as guest code, and the project's job is to make that code execute correctly, fast, and stably on modern hardware.
-
-- **Primary goal: playability and correctness.** Reaching the end of the game is a means to surface bugs, not the objective by itself. Progress is measured by how much of the game runs **without crashing, stalling, or misbehaving**, and how many issues are found and fixed — *not* by how quickly the campaign can be rushed.
-- **Bug fixing across the whole experience.** Rendering, physics, audio, input, menu/RPG systems (equipment, skills, stats, inventory), save/load, and the guest functions that still surface as unimplemented (`port-discovery`).
-- **Optimization.** Frame pacing, shader/pipeline stalls, memory and thread behaviour, and steady presentation rate — verified with the runtime's `swaps_per_2s` diagnostics and `summary.json`, not guessed.
-- **Tooling is in scope.** Building out the playtest harness, telemetry, navigation/autopilot, screenshot and save-diff tooling, and diagnostics is encouraged: repeatable verification is how bugs and regressions get caught. See [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the tracked backlog of systems to verify and fixes to make.
+[Build](#building-from-source) · [Controls](#playing-and-configuration) ·
+[Known issues](docs/KNOWN-ISSUES.md) · [Playtest tools](docs/CAMPAIGN-TOOLS.md) ·
+[Development log](DEVLOG.md)
 
 ## Current status
 
-**In development. The current campaign run defeated GRNDL-1, completed the
-Chapter 2 Aesir Hub and Docking Bay route, and reached interactive Ice Forest.
-Ice Forest saves cold-reload into playable `w02_00_Tree_Forest_c_pers` and
-`w02_05_Tree_Forest_pers` with zero guest faults. The latest run fixed the
-Ice Forest arena/goblin thunk calls, cleared the lower arena and red gates,
-solved the story-Cyberspace tree push, exited back to `w02_05`, and cleared the
-first `w02_07_Tree_Forest_pers` boss arena, the southern arena (Waster of
-Skulls and Rending Fire), the next launchpad group, and the first
-final-gauntlet wave (`GAME_F_IF_VALKYRIE_PRT2_DONE`). Its latest manual save
-is `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
-(cold reload not yet tested); the latest autosave is
-`toohuman-ch2-iceforest-w0207-south-20261220`.**
+**December 27, 2026 · Chapter 2, Ice Forest.** Testing has progressed past
+GRNDL-1, through the Aesir Hub and Docking Bay, and into Ice Forest. The
+latest verified save reloads near the entrance to the forest stair route.
+Two runs reached the upper platforms. The moving enemy took damage on four
+successive floors in one run. Progress beyond that encounter is still open.
 
-| Component | Status |
+| Area | Verified on the Linux development machine |
 | --- | --- |
-| Static recompilation and code generation | Working |
-| Native Linux executable | Builds and launches |
-| Audio playback | Working (SDL host output, mute flag for automation) |
-| Intro / attract video | Working |
-| Start screen | Working |
-| Character creation | Creates and reloads a local save |
-| Campaign | Hall of Heroes playable through GRNDL-1; Chapter 2 Aesir Airport and Hub completed; Ice Forest interactive with saves/cold reload verified (`w02_00`/`w02_05`); progressed through Cyberspace push and `w02_07` boss/southern arenas to the final-gauntlet first wave. Pause ring, equipment and skill allocation persistence verified. |
-| Character rendering | Working, including story cinematic close-ups |
-| Environment rendering | Working through the tested Chapter 1 zones |
-| Performance | 60+ fps at 2x internal resolution on the development machine |
-| In-game settings | F4 overlay: keybinds, resolution scale, frame cap, save to config |
-| Windows and other platforms | Untested |
+| Startup | Intro video, audio, title screen, character creation and Continue Campaign |
+| Hall of Heroes | Movement, combat, wells, GRNDL-1 defeat and transition into Chapter 2 |
+| Ice Forest | Tree push, roof collapse, hidden arena, C3 arena, forest well and golden Lift gate through `w02_11` |
+| Saves and menus | Manual saves and several autosaves reload. A weapon change and a skill allocation survived a cold restart. Some menu script errors remain. |
+| Controls and graphics | Keyboard, mouse, controller input and the F4 settings overlay. The development machine has reached 60+ fps at 2× internal resolution in tested scenes. |
+| Other platforms | Untested |
 
-The Linux build plays the intro, opens the main menu, creates persistent
-characters, and resumes manual saves and autosaves through Hall of Heroes and
-into Chapter 2. After GRNDL-1, the Chapter 2 Aesir Airport, Hub and Docking Bay
-route leads to the dropship departure cutscene and interactive Ice Forest
-(`w02_00_Tree_Forest_c_pers`). A manual Ice Forest save (SHA-256
-`1579aebdfebde86be5fffddde202c00ef3e4fd630e464c80244e969fc34b2433`) cold-reloaded
-into playable Ice Forest with zero faults; durable snapshot
-`~/.local/share/kilo/toohuman-ch2-iceforest-20261215`. The current Ice Forest
-run is at `~/.local/share/kilo/toohuman-ch2-iceforest-w0207-gauntlet-20261220`
-(save SHA-256 `329e2324be22c2190548c5097b06e4aba7c17d9840c289abdb4d82f852dd39a2`),
-with fallback autosaves `toohuman-ch2-iceforest-w0207-south-20261220` and
-`toohuman-ch2-iceforest-w0207-20261220`. See
-[PORT.md](PORT.md) for known gaps and
-[docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) for the verification backlog.
+Some development runs used health lock and direct facing controls.
+Position jumps in recorded routes still need review. Continue Campaign
+restores a game checkpoint, which can be earlier than the last observed
+position. See the [campaign handoff](docs/DEEPSEEK-HANDOFF.md) for evidence
+and the [verification backlog](docs/KNOWN-ISSUES.md) for open gameplay,
+rendering, menu and performance checks.
+
+## Project goals
+
+Preserve the original game logic and make it run reliably on modern hardware.
+Campaign testing exercises rendering, audio, physics, input, saves and RPG
+systems. Short, repeatable tests help isolate guest calls, crashes, stalls and
+frame pacing regressions.
 
 ## Building from source
 
-This is a developer-oriented build, not an end-user installation guide.
-
 ### Requirements
 
-- Linux x86-64 with a Vulkan-capable GPU and drivers
-- A legally obtained copy of the original Xbox 360 game (USA retail disc is the current development target)
-- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk), pinned at `bd833a2a` (0.10.1) with the [runtime patch](patches/rexglue-runtime-patches.patch)
-- Clang/LLVM with C++23 support, CMake 3.25 or newer (with preset version 6 support), and Ninja
-- An Xbox 360 disc extraction utility, such as `extract-xiso`
+- Linux x86-64 with a Vulkan-capable GPU, X11 or Xwayland, and Python 3.11+
+- An Xbox 360 disc extraction utility such as `extract-xiso`
+- [ReXGlue SDK](https://github.com/rexglue/rexglue-sdk) at `bd833a2a` (0.10.1)
+  with the [runtime patch](patches/rexglue-runtime-patches.patch)
+- Clang with C++23 support, CMake 3.25+ and Ninja. The preset looks for
+  `clang-20` and `clang++-20`. The development build used LLVM 23 with shims.
+- Optional tooling uses OpenSSL development files for `check_save`, Xvfb and
+  scrot for isolated sessions, Pillow for image checks and maps, and pytest
+  for the offline suite.
 
-Clone the repository and extract your own game disc into the `extracted/` directory at the repository root. The entrypoint must be named `extracted/default.xex` (lowercase on Linux).
-
-With the SDK installed and discoverable by CMake, the expected build workflow is:
+### Prepare the game and SDK
 
 ```bash
 git clone https://github.com/thextictac/Too-Human-Recomp.git
-cd Too-Human-Recomp/port
-
-cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue/install
-cmake --build --preset linux-amd64-release --target toohuman_codegen
-# Configure again to include the newly generated translation units.
-cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH=/path/to/rexglue/install
-cmake --build --preset linux-amd64-release --target toohuman
+cd Too-Human-Recomp
 ```
 
-The manifest installs the event switch adapter and enables guest setjmp/longjmp recovery during generation. See [offline checks](PORT.md#offline-checks) for the optional regression tests and read-only save verifier.
+Extract the full game into `extracted/` at the repository root. Linux paths
+are case-sensitive. Rename `Default.xex` to `default.xex` if necessary.
+The USA executable used for development is 20,135,936 bytes. Verify that
+file from the repository root with the following command.
 
-Replace the SDK path with your installation location. The Linux preset expects `clang-20` and `clang++-20`; the original development build used LLVM 23 with compiler-name shims. Experimental SDK patches and local adjustments may be necessary to reproduce the current runtime behavior.
+```bash
+echo '70c7dbbcde3f63c73c98dcce84d323e89b89df86  extracted/default.xex' | sha1sum --check
+```
 
-These commands describe the intended workflow; a clean build on another machine has not yet been verified. See [PORT.md](PORT.md) and [DEVLOG.md](DEVLOG.md) for toolchain details, runtime options and troubleshooting. The existing `run_game.sh` is a development helper with machine-specific paths and needs adjustment before use elsewhere.
+Follow [SDK setup](PORT.md#build-layout) to patch and install ReXGlue.
+Point `sdk` below at that installation. A clean build on a second machine
+still needs verification.
+
+### Generate and compile
+
+```bash
+sdk=/absolute/path/to/rexglue/install
+(
+  cd port || exit 1
+  cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH="$sdk" &&
+  cmake --build --preset linux-amd64-release --target toohuman_codegen &&
+  cmake --preset linux-amd64-release -DCMAKE_PREFIX_PATH="$sdk" &&
+  cmake --build --preset linux-amd64-release --target toohuman
+)
+```
+
+The second configure picks up the generated translation units. The
+[manifest](port/toohuman_manifest.toml) supplies the event adapter, script
+recovery and additional guest functions. Review the
+[code generation notes](patches/generated-code-patches.md) before rebuilding
+and run the [offline checks](PORT.md#offline-checks) before gameplay tests.
 
 ## Playing and configuration
 
-Launch the build through the development helper:
+Start from the repository root. Choose one launcher.
 
 ```bash
-./tools/launch.py            # normal play, audio on
-./tools/launch.py 0          # run until the window is closed
-./tools/launch.py --mute 0   # silent, for scripted or virtual-display runs
+./run_game_reliable.sh       # retry failed boots, then play until closed
+./tools/launch.py            # single attempt with profile audio settings
+./tools/launch.py --mute 0   # single attempt with sound muted
 ```
 
-Settings are stored per profile in `<user_data_root>/toohuman.toml` and can be
-edited in-game: press **F4** while playing to open the settings overlay, change
-keybinds, resolution scale, the frame-rate cap or any other cvar, then choose
-**Save to config**. While the overlay is open the game releases mouse and
-keyboard control to it; closing it returns control to the game.
+On a new profile, press **Enter** at the title and **Space** to confirm.
+Choose Start Campaign again after device selection and create a character.
+Press **F4** to edit bindings, render scale or frame cap. **Save to config**
+writes `toohuman.toml` in the active user data directory.
 
-Move with **WASD**, jump with **Space**, and dodge with **Shift**. Move the
-mouse to look around and press **F** to melee in that direction. **Left/right
-mouse** fire primary/secondary. **Middle mouse** recenters, **R** reloads,
-**Esc** pauses (Enter also pauses), and open **Equipment** from the pause ring; **Tab** is Back/close.
-See the full binding list in [PORT.md](PORT.md#keyboard-and-mouse).
+| Default input | Action |
+| --- | --- |
+| WASD · Space · Shift | Move · jump or confirm · dodge or cancel |
+| Mouse · F · I/J/K/L | Look · melee toward camera · directional attacks |
+| Left / right mouse · R | Primary / secondary fire · reload |
+| Middle mouse or V | Recenter camera |
+| Esc or Enter · arrows · Space | Open pause ring · select Equipment or another page · confirm |
+| Tab | Back |
 
-Input can be recorded and replayed for regression testing with
-`TOOHUMAN_INPUT_RECORD=<path>` and `TOOHUMAN_INPUT_REPLAY=<path>`; see
-[PORT.md](PORT.md) for the format. Ready-made campaign checkpoints and input
-recordings are kept in [checkpoints/](checkpoints/) and
-[recordings/](recordings/), each with an index; restore a checkpoint with
-`./tools/restore_checkpoint.sh <name>`.
+See [all bindings](PORT.md#keyboard-and-mouse) and
+[configuration](PORT.md#settings-and-customization). Existing customized
+profiles can differ from these defaults.
 
 ## Project documentation
 
-- [PORT.md](PORT.md) — port architecture, build notes, configuration and runtime instructions.
-- [docs/KNOWN-ISSUES.md](docs/KNOWN-ISSUES.md) — tracked playability/bug-fix backlog: RPG-system verification, anomalies, guest-function watch list and test recipes.
-- [DEVLOG.md](DEVLOG.md) — chronological development history, findings and unresolved bugs.
-- [FEASIBILITY.md](FEASIBILITY.md) — initial technical feasibility analysis.
-- [Recompilation manifest](port/toohuman_manifest.toml) — ReXGlue configuration and manually identified guest functions.
-- [Project metadata](.recomp.json) — recompilation directory listing metadata.
+- [Port guide](PORT.md) covers build paths, launch flags, troubleshooting and tests.
+- [Campaign tools](docs/CAMPAIGN-TOOLS.md) covers maps, route planning, combat,
+  replay, monitoring, diagnostics and verified snapshots.
+- [Manual playtest setup](docs/PLAYTEST-QUICKSTART.md) explains the FIFO runner.
+  [AGENTS.md](AGENTS.md) summarizes the workflow for automated playtests.
+- [Checkpoints](checkpoints/README.md) and [recordings](recordings/README.md)
+  index the bundled Chapter 1 fixtures. Later development saves are local.
+- [Known issues](docs/KNOWN-ISSUES.md), [handoff](docs/DEEPSEEK-HANDOFF.md)
+  and [development log](DEVLOG.md) track open questions, next steps and evidence.
+- [Project metadata](.recomp.json) supplies the project entry on
+  [recomp.board](https://recomp.fyi/game/too-human-xbox-360).
 
 ## Contributions
 
@@ -139,12 +149,13 @@ The project is not accepting outside contributions or pull requests at this time
 
 ## Legal and distribution
 
-This is an independent fan-made preservation and compatibility project. It is not affiliated with or endorsed by Silicon Knights, Microsoft or the original rights holders.
-
-The repository does not provide the original game or its assets. Users must supply their own copy; generated recompilation output is excluded from version control. Too Human and its associated intellectual property remain the property of their respective rights holders.
+This independent fan project is unaffiliated with Silicon Knights, Microsoft
+and the original rights holders. Too Human and its associated intellectual
+property belong to their respective owners. The repository excludes the
+original game, its assets and generated game code. Supply your own copy.
 
 ## Credits
 
-- **[thextictac](https://github.com/thextictac)** — project maintainer.
-- **[ReXGlue](https://github.com/rexglue/rexglue-sdk)** — static recompilation SDK and runtime.
-- **Silicon Knights** — original game development.
+- [thextictac](https://github.com/thextictac) maintains the project.
+- [ReXGlue](https://github.com/rexglue/rexglue-sdk) provides the static recompilation SDK and runtime.
+- Silicon Knights developed the original game.

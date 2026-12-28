@@ -1,8 +1,11 @@
 # Known issues & verification backlog
 
-Living tracker for making the Too Human recomp **playable and bug-free**, not just
-completable. Add/close items as they are verified. Evidence and exact re-check
-steps are included so a future session does not re-tread ground.
+**December 27, 2026 · Ice Forest.** The next gameplay check is the
+moving enemy on the lower floor after four damage events. The latest
+verified Continue starts back near the stairs. Read the
+[handoff](DEEPSEEK-HANDOFF.md) and [priorities](#10-priority-order) first.
+The dated entries below the checklist preserve earlier observations and
+build-specific instructions.
 
 Status: `NEW` · `VERIFY` (needs an in-game test) · `CONFIRMED` (reproduced) ·
 `FIXED` (offline change made) · `RESOLVED` (not a bug / worked around) ·
@@ -68,12 +71,17 @@ Most "game bugs" are therefore either (a) **unimplemented guest functions**
   665→435. Manual save wrote SHA-256 `10a70006…de003`; snapshot
   `~/.local/share/kilo/toohuman-ch2-iceforest-4cell-20261223`.
 
-## 2. Open verification items — RPG / progression (highest priority)
+- **Later Ice Forest.** Session 92 triggered `GAME_F_TROLL_BAY_ROOF_COLLAPSED`
+  and cleared the hidden arena. Runs 19–20 progressed through `w02_09`,
+  `w02_10a` and C3 into `w02_11`. The forest well and golden Lift gate
+  worked. Runs 27 and 28 reloaded the run 26 stair save at 1,321 HP.
 
-The telemetry hook (`port/src/playtest_state.cpp`) reports only pawn
-position/health/actors/flags/map. It does **not** expose level, XP, skill
-points, equipment, or inventory, so these screens must be verified by
-screenshot + save-file diff.
+## 2. RPG and progression verification
+
+[Native telemetry](../port/src/playtest_state.cpp) includes position,
+yaw, health, actors, destructibles, damage events, flags and checkpoint map.
+Use screenshots and save comparisons for level, XP, skill points, equipment
+and inventory.
 
 | ID | Item | Why it matters | How to verify | Status |
 |----|------|----------------|---------------|--------|
@@ -100,11 +108,21 @@ screenshot + save-file diff.
 | AN-8 | **GRNDL-1 boss inert + invulnerable (FIXED)** (`w01_11_HOHBossFight`, first reach 2026-12-14) | Was: approaching the brass construct started the encounter but it never attacked (`damage_events` 0), took no damage, and its body wedged the player (`(-15219,50680,-5195)`); arena load logged 2 `port-discovery` unregistered calls, `0x823E3CD8` and `0x823E1B18`. Root cause: both were unregistered 12-byte virtual-base adjustor thunks (`lwz r11,-4(r3); subf r3,r11,r3; b …`) in gaps between existing thunks; their tail targets `sub_824D5B40` and `sub_824D5BB0` already existed. Fix: added only the two exact 12-byte entries to `port/toohuman_manifest.toml` (`end = 0x823E3CE4` and `0x823E1B24`), regenerated codegen, and rebuilt in `port/out/grndl-fix-20261214` after `tools/install_runtime.sh` (runtime sha `19a7e966…`). Verified: zero `port-discovery`/`port-equip` lines and zero guest faults; GRNDL-1 attacks (`damage_events` 26→8544) and was killed (HP 23314/23934→0); kill set `GAME_F_GRENDEL_KILLED`, `GAME_F_LEAVING_W01`, `GAME_F_HALL_OF_HEROES_DONE`, `GAME_F_W00_AIRPORT_DROPSHIP_ARRIVING`, checkpoint `CHK_HALL_OF_HEROS_3`; autosave reload resumes in the Chapter 2 Aesir arrival cinematic with zero faults. Evidence: `/tmp/kilo/campaign6/run/frame-0104.png`, `frame-0524.png`, `logs/launch-3hm5m5hk/toohuman.log`; snapshot `~/.local/share/kilo/toohuman-ch2-aesir-20261214`. | high | `RESOLVED` |
 | AN-9 | Single unregistered call during dropship departure → Ice Forest (FIXED) | Session 82/83 logs recorded one `0x82EBE340` call in the Ice Forest transition. Disassembly showed an 8-byte r3-adjustor thunk (`addi r3,r3,0x3c; b 0x82EB63B0`) into existing `sub_82EB63B0`; added exact manifest range `0x82EBE340..0x82EBE348`, regenerated codegen, and built `port/out/iceforest-thunks-20261219`. Verified no recurrence in run13 (zero guest faults/unregistered calls for this address). | high | `RESOLVED` |
 | AN-10 | Six unregistered Ice Forest `w02_05` calls + arena/goblin damage-gate effects (FIXED) | Run9–run12 saw `0x82529290/A0/B0`, `0x8235C2D0/E0`, `0x826527C0`, `0x8266BB18`, and `0x825051F8` during Ice Forest waves/gates; they left Darkelf Leader/golden damage gates (`+0x884`) stuck. All were instruction-exact dispatch stubs/wrappers/accessors (see DEVLOG Sessions 84–86). Added exact manifest ranges for `0x8235C2D0`, `0x8235C2E0`, `0x825051F8`, `0x82529290/A0/B0`, `0x826527C0`, `0x8266BB18`; regenerated/built `port/out/iceforest-thunks-20261219` (`toohuman` SHA-256 `693ea651…4c238`), offline tests 10/10. Run13 cleared canyon waves, killed the Darkelf Leader via its slam vulnerability, opened both red gates and entered Cyberspace with zero guest faults and zero AN-9/AN-10 hits. | high | `RESOLVED` |
-| AN-11 | Two unregistered calls during Cyberspace entry/transition | Run13 (`/tmp/kilo/ch2-run13/run/logs/launch-ozj1ufp9/toohuman.log`, 2026-12-19 11:04:52) logged one each of `0x823E5140` (guest_lr `0x82911454`, vptr `0x820E9380`) and `0x823E3CD0` (guest_lr `0x825D26E0`, vptr `0x820E9478`) at Ice Forest well/Cyberspace cutscene entry. Zero guest faults followed; gameplay and manual save worked. Recurred once in run15 at 03:06:10 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`) with zero faults. Disassemble/register if they recur or affect gameplay. | med | `VERIFY` |
-| AN-12 | One unregistered Ice Forest `w02_07` call (`0x823E6968`) | Run15 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`, line 125909, 2026-12-20 04:48:28) logged one `0x823E6968` call (`guest_lr=0x824E912C`, `guest_sp=0x702AF390`, `r3=0x44650CE0`, `r4=0x832B926C`, `r5=0x1`, `r3_vptr=0x82147EB8`, `vptr_slot_49c=0x829C81D8`) during `w02_07` progression. Zero guest faults followed and the arena cleared. Disassemble/register if it recurs. | low/med | `VERIFY` |
+| AN-11 | Two unregistered calls during Cyberspace entry/transition | Run13 (`/tmp/kilo/ch2-run13/run/logs/launch-ozj1ufp9/toohuman.log`, 2026-12-19 11:04:52) logged one each of `0x823E5140` (guest_lr `0x82911454`, vptr `0x820E9380`) and `0x823E3CD0` (guest_lr `0x825D26E0`, vptr `0x820E9478`) at Ice Forest well/Cyberspace cutscene entry. Zero guest faults followed; gameplay and manual save worked. Recurred once in run15 at 03:06:10 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`) with zero faults. The manifest registers `0x823E5140`. Watch for `0x823E3CD0` at the well and capture its caller if it recurs. | med | `VERIFY` |
+| AN-12 | One unregistered Ice Forest `w02_07` call (`0x823E6968`) | Run15 (`/tmp/kilo/ch2-run15/run/logs/launch-s_74zurf/toohuman.log`, line 125909, 2026-12-20 04:48:28) logged one `0x823E6968` call (`guest_lr=0x824E912C`, `guest_sp=0x702AF390`, `r3=0x44650CE0`, `r4=0x832B926C`, `r5=0x1`, `r3_vptr=0x82147EB8`, `vptr_slot_49c=0x829C81D8`) during `w02_07` progression. Zero guest faults followed and the arena cleared. The manifest now registers this address. Verify the same event on the current build. | low/med | `VERIFY` |
 | AN-13 | Autopilot ignored active exploding goblins (`0x82196c70`) | `playtest_autopilot.IGNORE_VTS` listed `0x82196c70` as an inert finisher prop, but it is `ATH1GoblinMeleePawn__Exploding`, an active damageable Ice Forest arena enemy; waves containing it could not be cleared by `hostiles()`. Fixed in `tools/playtest_autopilot.py` by setting `IGNORE_VTS = set()`; confirmed exploding goblins active in run13 and the fixed file is committed with Sessions 87–90. | high | `FIXED` |
-| AN-14 | Ice Forest upper-arena unregistered calls in run16 | **Disassembled offline (Session 91 research):** all are exact 8-byte `addi r3,r3,imm; b target` receiver-adjustor thunks in codegen gaps with already-generated tail targets. `0x823E5140` `3863ffcc 4bf55c44` (-0x34 → `0x8233AD88`); `0x823E6968` `38630080 480efe4c` (+0x80 → `0x824D67B8`, sets owner+0xba4=2 if owner+0x39c==2); `0x823E6970` `38630080 480efe74` (+0x80 → `0x824D67E8`, sets owner+0xba4=1); `0x823E4828` `38630094 482537d4` (+0x94 → `0x82638000`, indexed event/registry bookkeeping); `0x826C1DC8` `3863fff8 4bffbe3c` (-8 → `0x826BDC08`, observed r4 equals singleton `0x832B9B4C` so effectively no-op there). Minimal ranges staged in `port/toohuman_manifest.toml` (ends addr+8). **Codegen + staged build completed offline (Session 91):** `toohuman_codegen` wrote 14 files (465 unchanged), `toohuman`/`check_guest`/`check_save` rebuilt with explicit `-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` (empty cache release flags gave an unoptimized 254 MB binary), binary contains all five thunk symbols, offline tests 10/10; staged `port/out/iceforest-thunks-20261223` (`toohuman` SHA `16ae89223bbf0beb2c8afc017b17eccaf94aeb4480dc188b29c0025da5550a0b`). Live run to verify zero recurrences pending. Evidence log `/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log`: zero guest faults, calls at 05:20:39 (AN-11), 05:22:24–25 (AN-12/6970), 05:49:21 (4828), 06:10:26 (1DC8). | high (analysis) | `VERIFY` |
-| AN-15 | **Four-cell arena energy cells not breaking under gunfire** (`w02_07` upper level z≈28105) | **Offline RE resolved the class/path (Session 91 research).** `0x62e25602` = `SK_ChunkTH1DestructableObj` / `ATH1DestructableObj` with a working damage path: part health 500, damage handler `0x8240dc38`, Tick `0x8240d700` → death `0x8240d998` → activates 8 per-cell `USeqEvent_Used` → per-cell interp → master `SeqCond_Increment` threshold 4 (`Var0=0/Var1=4`) → plate crash sequence. The actual ring-cell hitbox is a **256-unit cube (±128) at the record position, z 28248–28504** (record z 28376), not the big buttress; mesh `0x08ae4530`, material `0x74a2652d`. Walkthrough says cells are the roof-support canisters around the rim and guns work (no weak point); hall cell 500 HP/±256 (melee or guns). **2nd research pass:** `TargetModifierDestructable=10000.0` is an **aim-assist target-score modifier** (`0x8261ce40` loads config, `0x8261d380`/`0x8261d398` store at controller `+0xb60`; score = distance + modifiers), so auto-aim strongly avoids destructibles — it does **not** scale damage. Gun damage only reaches the cell through a `TRG_System` projectile-contact overlap with the part proxy (`part+0x60` box ±128): `0x8292a28c` → `0x8240ea28`/`0x8240d360` → `+0x454` `0x8240dc38`; ring-cell gates pass (`+0x3c0=3`, part `+0x60/+0x64=0`, `+0x774=0x3ff`). Gun range is script-driven (~1000 base; Assault ×2.37, Heavy ×2.84 per `GunTargetRangeScale`), so 3.7k/6.7k tests could not reach; 500 HP takes several Dmg 16/19 hits. **3rd pass:** `CSeqCond_Increment` evaluator `0x8293cbc0` outputs `<=,>,==,<,>=`; master `1a2eca3d` wires only `==` (`60eb9319`) with increment 1 / Var0=0 / Var1=4 → fires **once on the 4th cell completion** (5th–8th hit `>`, no refire). `TH1SeqAct_GameFlags c99f99f9` executes set on input0 with enum word15 `0xe3`=227 = **`GAME_F_TROLL_BAY_ROOF_COLLAPSED`** → check `game_flags` for that flag after 4 cells (success signal); normal child sequence camera actors at `(-187957.4,-53242.7,29103.2)`/`(-184600.6,-56279.7,28120.3)`, teleport `28653749` to `(-185261.1,-56353.6,28170.9)`. Attack-mask gate in `0x8240d360` at `0x8240d3f4`: `(actor+0x774) & (source+0x40)` = ring `0x3ff` & projectile/attack mask; if zero damage is zeroed before `0x8240dc38`. Player slug runtime `+0x40` isn't in XEX defaults (`TH1_TRG_Object` ctor `0x82330160`; slug descriptors `0x8222d228`/`0x8222e098`/`0x8222ea38`), so if impacts land without damage, inspect that runtime mask. Live negatives: ~77 Dmg 19 cannon bursts, ~30 Dmg 16 rifle bursts incl. `RT+ry` up-aim/reload and `ry` 3000–32000 sweeps, from 221/1k/1.8k/6.7k distances, plus 40 Dmg 1 bursts / 20 melee swings at the hall cell — no break/flag. Most likely explanation: **shots missed the elevated 256-unit cube** (level camera; auto-aim never targets cells; `RT+ry` elevation guesses wrong). Next test: stand ~400–800 units from a cell (inside gun range), **hold LB + right stick to free-look the camera up until the reticle is visibly on the canister**, confirm impact effects, then fire several short RT bursts. `tools/playtest_autopilot.py` now has `free_look(rx, ry, polls)` and LB-based `recenter()`. Evidence frames `/tmp/kilo/ch2-run16/run/frame-9996.png`, `frame-10065.png`, `frame-10084.png`, `frame-10138.png`, `frame-10198.png`, `frame-10230.png`; snapshot `toohuman-ch2-iceforest-4cell-final-20261223` (SHA `c28e43bc…cece`), game closed. | high (aim hypothesis) / low (recomp bug) | `VERIFY` |
+| AN-14 | Ice Forest upper-arena unregistered calls in run16 | **Disassembled offline (Session 91 research):** all are exact 8-byte `addi r3,r3,imm; b target` receiver-adjustor thunks in codegen gaps with already-generated tail targets. `0x823E5140` `3863ffcc 4bf55c44` (-0x34 → `0x8233AD88`); `0x823E6968` `38630080 480efe4c` (+0x80 → `0x824D67B8`, sets owner+0xba4=2 if owner+0x39c==2); `0x823E6970` `38630080 480efe74` (+0x80 → `0x824D67E8`, sets owner+0xba4=1); `0x823E4828` `38630094 482537d4` (+0x94 → `0x82638000`, indexed event/registry bookkeeping); `0x826C1DC8` `3863fff8 4bffbe3c` (-8 → `0x826BDC08`, observed r4 equals singleton `0x832B9B4C` so effectively no-op there). Minimal ranges staged in `port/toohuman_manifest.toml` (ends addr+8). **Codegen + staged build completed offline (Session 91):** `toohuman_codegen` wrote 14 files (465 unchanged), `toohuman`/`check_guest`/`check_save` rebuilt with explicit `-DCMAKE_CXX_FLAGS_RELEASE="-O2 -DNDEBUG"` (empty cache release flags gave an unoptimized 254 MB binary), binary contains all five thunk symbols, offline tests 10/10; staged `port/out/iceforest-thunks-20261223` (`toohuman` SHA `16ae89223bbf0beb2c8afc017b17eccaf94aeb4480dc188b29c0025da5550a0b`). Runs 18–20 reported no unregistered calls. Exact callback coverage remains unconfirmed. Evidence log `/tmp/kilo/ch2-run16/run/logs/launch-z7e352qn/toohuman.log`: zero guest faults, calls at 05:20:39 (AN-11), 05:22:24–25 (AN-12/6970), 05:49:21 (4828), 06:10:26 (1DC8). | high (analysis) | `VERIFY` |
+| AN-15 | Four-cell roof puzzle | Session 92 confirmed the targets are the horizontal drums. Clear nearby enemies, stop, face a drum and recenter. Holding RT with the right stick up triggered the roof collapse after four cells. Verify `cells` separately under AN-18. | high | `RESOLVED` |
+| AN-16 | Moving enemy in `w02_11` | Run 23 recorded four damage events, then the target held at 21,379 HP around Z 49,110. Run 28 showed no HP drop. Compare floor, facing, nearby enemies and destructibles before repeating fire. | cause unknown | `VERIFY` |
+| AN-17 | Missing guest call near step 9069 | Run 23 logged `0x824D6DD0` once, LR `0x824E91D4`. Registered offline through exclusive end `0x824D6DE4`. Check the same sequence on the new build. | high for missing call | `VERIFY` |
+| AN-18 | Destructible telemetry | The older scan missed category 11 and large pools. Synthetic coverage passes. Compare visible drums with `cells` in a copied session. | live counts unknown | `VERIFY` |
+
+<details>
+<summary>AN-15 research before the successful roof collapse</summary>
+
+**Offline RE resolved the class/path (Session 91 research).** `0x62e25602` = `SK_ChunkTH1DestructableObj` / `ATH1DestructableObj` with a working damage path: part health 500, damage handler `0x8240dc38`, Tick `0x8240d700` → death `0x8240d998` → activates 8 per-cell `USeqEvent_Used` → per-cell interp → master `SeqCond_Increment` threshold 4 (`Var0=0/Var1=4`) → plate crash sequence. The actual ring-cell hitbox is a **256-unit cube (±128) at the record position, z 28248–28504** (record z 28376), not the big buttress; mesh `0x08ae4530`, material `0x74a2652d`. Walkthrough says cells are the roof-support canisters around the rim and guns work (no weak point); hall cell 500 HP/±256 (melee or guns). **2nd research pass:** `TargetModifierDestructable=10000.0` is an **aim-assist target-score modifier** (`0x8261ce40` loads config, `0x8261d380`/`0x8261d398` store at controller `+0xb60`; score = distance + modifiers), so auto-aim strongly avoids destructibles — it does **not** scale damage. Gun damage only reaches the cell through a `TRG_System` projectile-contact overlap with the part proxy (`part+0x60` box ±128): `0x8292a28c` → `0x8240ea28`/`0x8240d360` → `+0x454` `0x8240dc38`; ring-cell gates pass (`+0x3c0=3`, part `+0x60/+0x64=0`, `+0x774=0x3ff`). Gun range is script-driven (~1000 base; Assault ×2.37, Heavy ×2.84 per `GunTargetRangeScale`), so 3.7k/6.7k tests could not reach; 500 HP takes several Dmg 16/19 hits. **3rd pass:** `CSeqCond_Increment` evaluator `0x8293cbc0` outputs `<=,>,==,<,>=`; master `1a2eca3d` wires only `==` (`60eb9319`) with increment 1 / Var0=0 / Var1=4 → fires **once on the 4th cell completion** (5th–8th hit `>`, no refire). `TH1SeqAct_GameFlags c99f99f9` executes set on input0 with enum word15 `0xe3`=227 = **`GAME_F_TROLL_BAY_ROOF_COLLAPSED`** → check `game_flags` for that flag after 4 cells (success signal); normal child sequence camera actors at `(-187957.4,-53242.7,29103.2)`/`(-184600.6,-56279.7,28120.3)`, teleport `28653749` to `(-185261.1,-56353.6,28170.9)`. Attack-mask gate in `0x8240d360` at `0x8240d3f4`: `(actor+0x774) & (source+0x40)` = ring `0x3ff` & projectile/attack mask; if zero damage is zeroed before `0x8240dc38`. Player slug runtime `+0x40` isn't in XEX defaults (`TH1_TRG_Object` ctor `0x82330160`; slug descriptors `0x8222d228`/`0x8222e098`/`0x8222ea38`), so if impacts land without damage, inspect that runtime mask. Live negatives: ~77 Dmg 19 cannon bursts, ~30 Dmg 16 rifle bursts incl. `RT+ry` up-aim/reload and `ry` 3000–32000 sweeps, from 221/1k/1.8k/6.7k distances, plus 40 Dmg 1 bursts / 20 melee swings at the hall cell — no break/flag. Most likely explanation: **shots missed the elevated 256-unit cube** (level camera; auto-aim never targets cells; `RT+ry` elevation guesses wrong). Next test: stand ~400–800 units from a cell (inside gun range), **hold LB + right stick to free-look the camera up until the reticle is visibly on the canister**, confirm impact effects, then fire several short RT bursts. `tools/playtest_autopilot.py` now has `free_look(rx, ry, polls)` and LB-based `recenter()`. Evidence frames `/tmp/kilo/ch2-run16/run/frame-9996.png`, `frame-10065.png`, `frame-10084.png`, `frame-10138.png`, `frame-10198.png`, `frame-10230.png`; snapshot `toohuman-ch2-iceforest-4cell-final-20261223` (SHA `c28e43bc…cece`), game closed.
+
+</details>
 
 ## 4. Guest dispatch watch list
 
@@ -122,10 +140,9 @@ effect on gameplay and watch `summary.json` under `unregistered_calls`.
 | `0x828A94E0` | `0x828A9500` | Grinding Beast fight, steps 2531–2532 at `(-15002,-39938,1333)` |
 
 Four more thunks from the saved logs are now registered in the manifest.
-For the live replay, set `TOOHUMAN_BUILD_DIR` and `SDK_LIB` to the absolute path
-of `port/out/observed-thunks-20261211`. This isolated build also includes the
-SKILLS dispatch and allocation logging. Replay the matching segment to check
-behavior and confirm the discovery entry disappears.
+The historical `port/out/observed-thunks-20261211` build included
+SKILLS dispatch and allocation logging. For a new run use the current
+[handoff build](DEEPSEEK-HANDOFF.md) and compare the matching segment.
 
 | Address | Exclusive end | Retail dispatch and recorded occurrence |
 |---------|---------------|----------------------------------------|
@@ -205,8 +222,8 @@ the smallest segment that originally logged the miss.
 | ID | Item | Detail | Status |
 |----|------|--------|--------|
 | IN-1 | Tab is **Back/close**, not "open equipment" | `PORT.md`/`README.md` said Tab opens equipment; corrected. Open EQUIPMENT via the pause ring (Start → 6×Down → A). Close with B. | `FIXED` |
-| IN-2 | LB double-bound | `PORT.md` says LB recenters; `DEVLOG` notes `0x100` also opens pause; EQUIPMENT uses LB for Next Page. Verify recenter/pause conflict. | `VERIFY` |
-| IN-3 | Esc binding is profile-dependent | New/stock profiles bind `start=Escape,Return`; legacy/custom profiles may keep `Return` only (SDK stock default is `X,Return`). Enter always pauses. | `VERIFY` |
+| IN-2 | Contextual LB actions | Session 92 confirmed LB recenters when stationary and LB plus right stick controls free look. Start opens pause. Equipment uses LB for Next Page. | `RESOLVED` |
+| IN-3 | Esc binding is profile-dependent | New/stock profiles bind `start=Escape,Return`; legacy/custom profiles may keep `Return` only (SDK stock default is `X,Return`). Check the active profile in F4. | `VERIFY` |
 
 Harness (`tools/playtest.py`) `buttons` = `up/down/left/right/start/back/a/b/x/y`
 (map to the XInput bits) plus `lb/rb/ls/rs`; it can drive the pause ring and the
@@ -229,8 +246,9 @@ STATS — use `observe` screenshots plus a post-run `grep port-discovery`.
   input steps timing out at `max(20, polls/15)` seconds. At ~2.5–10 fps under
   unrelated host load (~20–40 load, full swap), 54–70-poll autopilot bursts
   exceeded 20 s and the runner aborted and closed the game gracefully. No
-  guest fault occurred. Pending fix: explicit per-step timeouts and shorter
-  bursts.
+  guest fault occurred. The autopilot now sends explicit timeouts, and `goto` caps
+  movement bursts at 20 polls. Verify under load. Raw runner input still
+  uses the original default unless a timeout is supplied.
 
 ## 7. Save format reference (for tooling / diffs)
 
@@ -253,8 +271,7 @@ Big-endian `TH1` container in `.../4D5307DE/00000001/TH1_SaveGame*/savegame.txt`
   object is at `pawn+0x17D0`; map `+0x48`, story flags `+0x210`, checkpoint flags
   `+0x248`.
 - Both manual and automatic writes have been observed, including the
-  interactive Aesir Airport save/reload. See AN-7 for the pending Ice Forest
-  check.
+  interactive Aesir Airport save/reload. AN-7 records the verified Ice Forest reload.
 
 ## 8. Verification recipes (harness JSONL)
 
@@ -303,27 +320,30 @@ Then attack a known enemy before/after equipping and diff `actors[].hp` in the
 `observe` payloads. After the run: `grep -i port-discovery <log>` and check
 `summary.json` `guest_faults`.
 
-## 9. Proposed offline tooling improvements (not yet implemented)
+## 9. Offline tooling
 
-- Expose level/XP/skill points from the in-memory character object once the
-  in-memory offsets are confirmed (the file offsets in §7 are not the same).
-- Add pixel/OCR screen detectors for EQUIPMENT/SKILLS/STATS and a
-  `menu_open(screen)` harness action, so these can be regression-tested.
-- Give `playtest_autopilot.Session.move`/`go_to` an explicit per-step
-  `timeout` and cap long input bursts (e.g. ≤12–20 polls). On a loaded host the
-  runner's default timeout can abort a 54–70-poll burst and close the session
-  gracefully (Session 81).
+The [campaign toolkit](CAMPAIGN-TOOLS.md) now covers bounded navigation
+and combat, maps, replay compilation, snapshot checks, idle detection
+and guest error correlation. Further work includes exposing level, XP and
+skill points after confirming native offsets, and adding visual checks for
+EQUIPMENT, SKILLS and STATS. The existing save detector targets English
+1280×720 captures.
 
 ## 10. Priority order
 
-1. Fix autopilot step timeouts/cap input bursts, then walk the lower-terrace
-   ramp into the Aesir central hall; verify the alignment choice, lab, directory
-   orb and hub destinations, and an interactive Ice Forest save/reload (AN-7).
-2. Complete RPG-2 (equipment damage delta), RPG-4/5 (STATS, ADV.COMBAT) and
-   RPG-6/RPG-8 (loot/insert/salvage/armor/rune/ability slots).
-3. AN-2 (blue mech) and AN-1 (goblin pile) with the damage/AI telemetry.
-4. HOLE watch on every new screen; register any `port-discovery` hits.
-5. Keep the GRNDL-1 fix and Chapter 2 save/reload path regression-free.
+1. Reproduce AN-16 on a copied stair profile. Verify each floor using
+   a fresh frame, Z position and target HP. Stop on a stalled phase.
+2. Check AN-17 and AN-18 on the December 27 build. Compare the guest log
+   and cell telemetry with the earlier evidence. Exercise SAVE GAME and
+   verify a new write and a cold reload on another copy.
+3. Test RPG-2, RPG-4, RPG-5, RPG-6 and RPG-8 with enough inventory space.
+4. Recheck AN-1 and AN-2 with actor telemetry. Keep the GRNDL-1 and
+   Chapter 2 reload tests as regression cases.
+
+## Historical evidence
+
+Use the dated sections to identify the build and context of each finding.
+The current priorities above supersede historical next steps.
 
 ## Session 77 (2026-12-11) — Equip thunk found, live receiver unknown
 
@@ -470,10 +490,11 @@ All five offline tests passed.
   like to save & quit?`) open. Pressing A there would quit to title; B safely
   cancels. Do not auto-confirm after a failed `s.save()` without capturing the
   screen. New processes load the patched `SAVE_CONFIRMATION` signature.
-- **`CellsJson` telemetry in run18 is empty.** Run18 used
+- **`CellsJson` telemetry in run18/run20 is empty.** Run18 used
   `iceforest-thunks-20261224`, whose cell scan only walks the engine pawn
   list; all cells returned `[]`. `iceforest-thunks-20261224b` has the
-  manager-based scan (pending/categories) but has not been validated live.
+  manager-based scan; run20 validated it live and cells were still `[]`. See
+  Session 93–94 for the static cause (`num > 256` filter and category cap).
 - **`face`/`_turn` is unsafe while the pawn is sliding/coasting.** After
   movement, `face` can make the pawn circle because native steering fights
   the forced yaw; recenter + camera free-look (`LB+right stick`) is safer for
@@ -488,6 +509,60 @@ All five offline tests passed.
   arena spawn bridge auto-returns outside to `(-213615,-80064,29170)`.
 - **Save & Quit dialog caution.** A failed `s.save()` can sit on the SAVE &
   QUIT prompt; always B-cancel it before issuing gameplay inputs.
+
+## Session 93–94 live observations (2026-12-25)
+
+- **Pause-ring `s.save()` false negative while the save actually writes.**
+  At 17:31 on run20 the harness pressed Save Game and A after the confirmation
+  appeared, then returned `Save Game did not produce a verified campaign save
+  write`. However `TH1_SaveGame0/savegame.txt` did change at 17:31:31 (mtime,
+  10528 used bytes vs 10512 in the previous `w02_11` snapshot) and
+  `check_save` reports `OK (campaign, 10528 used bytes)`. The snapshot
+  `toohuman-ch2-w0211-gate-open-20261225` therefore contains a **valid new
+  `w02_11` campaign save**, SHA-256 `3fcf6dbc64232dedc50ff25ed3e4ef08e7a0ad8de05f533cc4ba90ab296a49f9`.
+  The verifier likely rejected because `SAVE_CONFIRMATION` was still visible
+  during its short post-write poll. **Do not trust `s.save()`'s failure message
+  alone**: compare `savegame.txt` stat/hash before and after, run `check_save`,
+  and check the dialog visually. Runs 21–23 reloaded the save outdoors
+  with 38 flags.
+- **`CellsJson` still empty on `iceforest-thunks-20261224b`.** Live run20
+  produced `cells: []` throughout. Static cause in
+  `port/src/playtest_state.cpp:288-295`: `scan` returns early when
+  `num > 256`, and the category loop only covers `category <= 10`. At the
+  close state category 5 had `num=2118` (skipped) and category 11 (`num=2`)
+  was never visited. No code fix applied.
+- **Cyberspace well/pad is a Lift hold, not an A-press switch.** Outdoor forest
+  well (`(-163264,-151616,34416)`) A-prompt at
+  `(-163096.88,-151637.19,34270.48)` enters `w02_c3_section11_art_D00`.
+  On the Lift pad `(11332,6937,-140)`, stand still, face the golden door/tree
+  `(11052,7284)`, tap LB to recenter, then hold LT for ~12 polls: white flash,
+  gate opens (`InterpActor 5833fcaa`). A at the pad only jumps; LT at the door
+  does nothing. Gate stays open after exiting and re-entering Cyberspace.
+  LIFT (`GAME_F_LIFT_POWER_ACTIVE`, 0x89) and PUSH (`0x88`) were already active
+  before this run; only `GAME_F_IF_WELL_3` was added during the run (total 39
+  flags). Useful frames:
+  `/tmp/kilo/ch2-run20/run/frame-19831.png` (Lift stance),
+  `frame-19832.png` (flash), `frame-19833.png`,
+  `frame-19834.png` (open gate), `frame-20955.png`/`frame-20960.png`/
+  `frame-21062.png` (still open after re-entry; blocked trail).
+- **Outdoor bridge remains closed after the Cyberspace gate opens.** Exited
+  Cyberspace and followed w02_11 D03 north to `(-162560,-145468,34252)`;
+  blocked before the bridge with the giant obelisk visible ahead. The bridge
+  `InterpActor 05e79970 (-162582,-144830,34364)` / remote `01ed8e60` appears
+  not to have fired. Unresolved: needs full gate interp/cutscene, another
+  trigger, or another progression step before bridge `912e7728` applies.
+- **Trail beyond the open Cyberspace gate is stuck at rock geometry.** Path
+  reaches `(10877,7294,-53.1)` then blocks around `(10864,7283,-52)` to
+  `(10886,7301,-54)`. `go_to` oscillates; jump and strafe cannot climb the
+  gap. No `SK_CharacterBlockingVolume` found there; local rocks are static
+  meshes (`3c4a2ead`, `1511420e`, `6d5a072b`, `bce58f9a`, `62a1b366`,
+  `a38aa733`). Need an alternative approach angle/route or find the actual tree
+  sequence (see `docs/DEEPSEEK-HANDOFF.md` section 93–94 notes).
+- **Run stopped at user request.** Game pid `4013687` received SIGTERM after
+  the save write; playtest runner and FIFO keeper exited; no game/playtest
+  processes remain. Durable snapshot with final state, `out.log` and logs:
+  `~/.local/share/kilo/toohuman-ch2-w0211-gate-open-20261225`.
+
 
 ## December 27 offline review of runs 20–28
 

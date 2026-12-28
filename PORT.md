@@ -1,20 +1,22 @@
 # Too Human native Linux port
 
-The ReXGlue build reaches Manage Characters, accepts a character name, and
-creates a local save when you confirm a class. A subsequent launch can find
-that character and start the opening cinematic. The launcher retries failed
-starts and keeps the process that passes its startup check. The opening
-campaign has been verified through player movement and the pause menu in
-the first chamber. Continue Campaign can reload the chamber from its autosave.
+The Linux x86-64 build runs through Hall of Heroes and into Chapter 2.
+Ice Forest saves have reloaded through `w02_11`. The moving enemy on
+the upper platforms remains under investigation. Start with the
+[build instructions](README.md#building-from-source), [current handoff](docs/DEEPSEEK-HANDOFF.md)
+or [campaign tools](docs/CAMPAIGN-TOOLS.md).
 
 ## Run the local build
 
-For automated or headless work, use the isolated runner. It puts the game on an
-Xvfb display and routes only the game's SDL audio to ALSA's `null` device, so
-the desktop display and the system's default audio sink are untouched:
+Use [campaign sessions](docs/CAMPAIGN-TOOLS.md) for automated play. The
+runner allocates a fresh Xvfb display, removes inherited Wayland connections,
+routes audio to ALSA null and copies the profile. For a standalone virtual
+launch, select an unused display and a disposable user data root. The wrapper
+reuses an existing display if one answers at the requested number.
 
 ```bash
-./run_game_virtual.sh          # Xvfb :99, audio to ALSA null
+test_root=$(mktemp -d /tmp/toohuman-virtual.XXXXXX) || exit 1
+env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET TOOHUMAN_USER_DATA_ROOT="$test_root" ./run_game_virtual.sh
 ```
 
 `TOOHUMAN_VDISPLAY` selects the virtual display (default `:99`). Both launchers
@@ -69,7 +71,7 @@ That option decodes the track with FFmpeg or GStreamer, caches it under
 | E | Deploy Spider (Y) |
 | Z | Ruiner (RB) |
 | T | Left stick click |
-| Esc or Enter | Pause or advance from the title screen (Start). Esc is bound on new/stock profiles; Enter always pauses |
+| Esc or Enter | Pause or advance from the title screen (Start). Esc is bound on new/stock profiles; custom profiles can differ |
 | Tab | Back / close a menu (Back). Equipment is opened from the pause ring, not Tab |
 | Arrow keys | Menu navigation and camera styles (D-pad) |
 
@@ -97,8 +99,8 @@ When Baldur is standing in the snowy doorway, hold **W** to walk into the
 chamber. The camera follows him and the HUD appears after he crosses the
 entrance.
 
-The launcher uses `--clear_memory_page_state=false` and
-`--gpu_allow_invalid_fetch_constants=true` for the title's rendering path.
+The launcher seeds `clear_memory_page_state=false` and
+`gpu_allow_invalid_fetch_constants=true` for the title's rendering path.
 Explicit game flags after the duration override these defaults.
 
 ## Settings and customization
@@ -133,9 +135,12 @@ ambush stall.
   the command line (log file, data roots, GPU plugin) are launch setup, not
   preferences, and are deliberately not persisted.
 
-Use `tools/launch.py --mute` for scripted or virtual-display runs: the guest
-still renders to Xvfb but audio would otherwise play through the host's real
-output device.
+`--mute` controls sound only. Use the virtual launcher or a playtest
+session for display isolation. The playtest runner sets `TOOHUMAN_NO_PORT_DIAG=1`
+to suppress high-volume traces on a patched SDK. Keep INFO logging for
+VdSwap checks. `TOOHUMAN_LOG_LEVEL=warn` hides the heartbeat and disables
+presentation monitoring. The default presentation timeout is 60 seconds.
+`TOOHUMAN_PRESENTATION_TIMEOUT=0` disables it for observation runs.
 
 Add `--log_noisy=true` after the duration to record the kernel import and
 GPU write-pointer traces during debugging.
@@ -163,32 +168,45 @@ menus, and combat at roughly 100–115 guest swaps per second. Passing
 
 ## Build layout
 
-- The launcher prefers `port/out/build/linux-amd64-release/toohuman` in
-  this checkout. The original extraction on this machine is under
-  `/home/nick/Desktop/Coding/Roms/Too Human/extracted`.
-- The Linux build stages the runtime and Xenos plugin beside the executable.
-  On other layouts, set `TOOHUMAN_BUILD_DIR`, `TOOHUMAN_GAME_DATA_ROOT`,
-  `TOOHUMAN_USER_DATA_ROOT`, and `SDK_LIB` as needed. Use a separate user data
-  root for test characters and saves.
-- The local SDK is under `/home/nick/toolchains/rexglue-sdk`, pinned at
-  `bd833a2a` and patched with
-  [rexglue-runtime-patches.patch](patches/rexglue-runtime-patches.patch).
-  On a fresh SDK checkout at that commit, apply the patch from the SDK root with
-  `git apply /path/to/Too-Human-Recomp/patches/rexglue-runtime-patches.patch`.
-- The SDK install is in `out/install/linux-amd64`. Build it with
-  `cmake --preset linux-amd64` followed by
-  `cmake --build out/build/linux-amd64 --config Release --target install`.
-  This checkout's build uses an isolated SDK install under
-  `port/out/sdk-linux-amd64`.
-- The local build uses LLVM 23.1.2 under `/home/nick/toolchains`. Its
-  `llvm-shim` directory supplies the compiler names expected by the preset.
-  Run the port's `toohuman_codegen` target before compiling fresh generated
-  sources. Configure again to include the generated sources and build
-  `toohuman`. The manifest applies the [event adapter and CRT handling](patches/generated-code-patches.md)
-  on every regeneration.
-- The local launcher picks up `/home/nick/toolchains/glib-schemas` for GTK
-  dialogs. This schema copy supplies the `antialiasing` key that the system
-  moved out of `org.gnome.settings-daemon.plugins.xsettings`.
+The launcher selects `port/out/build/linux-amd64-release` when it contains
+`toohuman`. Otherwise it falls back to the original development checkout
+under `~/Desktop/Coding/Roms/Too Human`. Set paths explicitly when testing
+a staged build. The data and profile defaults follow the checkout selection.
+
+| Variable | Purpose |
+| --- | --- |
+| `TOOHUMAN_BUILD_DIR` | Directory with the executable and any native checkers |
+| `TOOHUMAN_GAME_DATA_ROOT` | Full extracted game containing lowercase `default.xex` |
+| `TOOHUMAN_USER_DATA_ROOT` | Writable profile directory, normally `port/userdata` |
+| `SDK_LIB` | Runtime library directory, normally the build directory when staged |
+
+From a fresh ReXGlue SDK checkout at `bd833a2a`, set `project` to this
+repository's absolute path. Apply the runtime patch first. The second
+patch adds the playtest log switch and preserves the VdSwap heartbeat.
+
+```bash
+project="/absolute/path/to/Too-Human-Recomp"
+git apply "$project/patches/rexglue-runtime-patches.patch" &&
+git apply "$project/patches/port-diag-log-gate.patch" &&
+cmake --preset linux-amd64 &&
+cmake --build out/build/linux-amd64 --config Release --target install
+```
+
+Use the installed SDK prefix (normally `out/install/linux-amd64`) in the
+[port build](README.md#generate-and-compile). Reconfigure after codegen.
+See [generated code](patches/generated-code-patches.md) for hook checks.
+
+Keep `librexruntime.so` and `librexgpu-xenos.so` from the same SDK build.
+The launcher reports loaded library paths and fingerprints. The local
+[staging helper](tools/install_runtime.sh) copies both files into
+`port/out/sdk-linux-amd64/lib` and the release build directory. Its default
+input directory is machine-specific. To use other sources, pass both
+absolute library paths as arguments in the order shown above.
+
+The development machine uses LLVM 23.1.2 with compiler-name shims and
+`~/toolchains/glib-schemas` for GTK dialogs. The launcher uses those schemas
+if present. Both SDK patches applied in sequence to copies of the pinned
+source files. A fresh end-to-end build elsewhere remains unverified.
 
 See [DEVLOG.md](DEVLOG.md) for debugging history and remaining guest driver,
 rendering, and character-flow issues.
@@ -202,7 +220,7 @@ The optional `check_save` target requires OpenSSL development files
 ```bash
 build="$PWD/port/out/build/linux-amd64-release"
 cmake --build "$build" --target check_guest check_save
-TOOHUMAN_BUILD_DIR="$build" python3 tools/test_offline.py -v
+TOOHUMAN_BUILD_DIR="$build" SDK_LIB="$build" python3 -m pytest -q
 ```
 
 `check_guest` exercises generated functions using synthetic memory and callbacks.
@@ -224,41 +242,18 @@ the completed route. These checks do not start the game or Xvfb.
 
 ## Known issues
 
-- **Checkpoint writes vary by transition.** Several Hall of Heroes rooms
-  autosave; interactive Chapter 2 Aesir Airport saves
-  `w00_05_AesirAirport_pers` (Session 81), and a manual Ice Forest save wrote
-  `w02_00_Tree_Forest_c_pers` and cold-reloaded into playable Ice Forest
-  (Session 82; AN-7 resolved, snapshot
-  `~/.local/share/kilo/toohuman-ch2-iceforest-20261215`). Session 83 progressed
-  through `w02_05_Tree_Forest_pers` to the upper terrace and an internal arena,
-  writing a manual save SHA-256
-  `714a5d0489304d1fbb254785c26a164a7f15b2905adb77f09c339482cbb02eeb`
-  (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-arena-20261216`;
-  cold reload resumed at the `w02_05` landing start). Sessions 84–86 fixed
-  AN-9/AN-10 Ice Forest thunks in
-  `port/out/iceforest-thunks-20261219`, cleared the lower Ice Forest arena and
-  red gates, entered the story Cyberspace well, and manually saved in
-  Cyberspace with SHA-256
-  `50c9ec4460946bda41cebad5047bfdd357880cba8c7bef21d3e971b6b6905925`
-  (snapshot `~/.local/share/kilo/toohuman-ch2-iceforest-cyberspace-20261219`;
-  cold reloaded in run15 to the `w02_05` checkpoint at
-  `(-139040,-33322,17770)` and dropped the live well flag until re-entry,
-  confirming AN-6). Sessions 87–90 solved the Cyberspace tree push
-  (`face_toward` + **LB** recenter + **RT**), exited back to `w02_05`, and
-  cleared the first `w02_07_Tree_Forest_pers` boss arena, the southern arena
-  (Waster of Skulls and Rending Fire), the next launchpad group, and the first
-  final-gauntlet wave (`GAME_F_IF_VALKYRIE_PRT2_DONE`). New snapshots:
-  `toohuman-ch2-iceforest-w0207-20261220` (autosave
-  `33847c51…af91`), `toohuman-ch2-iceforest-w0207-south-20261220` (autosave
-  `171594c2…7aaa`), and `toohuman-ch2-iceforest-w0207-gauntlet-20261220`
-  (manual save `329e2324…39a2`; cold reload not yet tested). Run15 logged zero
-  guest faults and two unregistered calls (`0x823E5140` AN-11 recurrence and
-  new `0x823E6968` AN-12). `tools/playtest_autopilot.py` now targets active
-  exploding goblins (`0x82196c70`) instead of ignoring them. Earlier Chapter 2
-  cinematics left the prior checkpoint on disk; use the pause ring's SAVE GAME
-  after gaining control in a new area and confirm by reloading. The harness
-  `save` action can miss the English confirmation dialog in Ice Forest (the
-  dialog was visible; pressing `A` manually wrote the save).
+- **Saves resume at checkpoints.** The `w02_11` stair snapshot loaded twice
+  near the entrance with 1,321 HP. The upper platform was reached after the
+  last save. A Cyberspace save can return to the outdoor well with a different
+  flag set. Verify progress by cold-loading a copy.
+- **Save confirmation needs a live recheck.** Run 20 wrote a valid save
+  despite a reported failure. The revised action checks the English dialog
+  title, waits for stable files and uses `check_save` when available.
+- **Ice Forest progression.** The roof puzzle and golden Lift gate are
+  solved. The next damage phase of the moving enemy is open. See the
+  [recorded positions and HP changes](docs/DEEPSEEK-HANDOFF.md#reproduce-the-first-four-damage-events).
+  The December 27 build adds the run 23 callback and a wider destructible
+  scan. Both still need live verification.
 - **Some guest calls surface as `port-discovery` log entries.** The December 10
   campaign run recorded four; see [Known issues](docs/KNOWN-ISSUES.md#4-guest-dispatch-watch-list)
   for their locations and validation status.
@@ -278,10 +273,9 @@ The [campaign tools guide](docs/CAMPAIGN-TOOLS.md) covers one-command
 startup, verified snapshots, maps, movement, combat and offline replay
 analysis. Run `python3 tools/campaign.py --help` to list the commands.
 
-Build the patched SDK and stage it with
-[`tools/install_runtime.sh`](tools/install_runtime.sh) before using
+Use the [patched SDK](#build-layout), Xvfb, scrot and Pillow with
 [tools/playtest.py](tools/playtest.py).
-It uses Xvfb and scrot with game-only null audio. Each run gets a fresh copy of
+Each run uses game-only null audio and gets a fresh copy of
 a campaign checkpoint and a directory for logs, screenshots, the resulting
 profile, and a replayable JSON route. `TOOHUMAN_XVFB` overrides the Xvfb
 executable name (default `Xvfb`) for shared desktops where another process
@@ -308,7 +302,7 @@ before acknowledging each action. Sticks take signed 16-bit values, triggers
 take 0–255, and the runner's `BUTTONS` table lists the button names. Input
 steps default to a `max(20, polls/15)` second timeout; on a slow or loaded host
 keep bursts short so a long `polls=70` step does not time out and close the
-session (see `docs/KNOWN-ISSUES.md` §6). End the session with EOF. After saving
+session (see `docs/KNOWN-ISSUES.md` §6). For direct stdin use EOF. For `campaign.py resume` use `campaign.py close --execute` after saving. After saving
 in-game, you can use the completed run's `profile/` directory as the next
 session's starting point.
 
@@ -322,7 +316,9 @@ The [Hall of Heroes smoke route](recordings/hall-of-heroes-smoke.json) covers
 the title menu, save-device selection, and a short movement and attack sequence.
 Its menu and spawn delays are calibrated to the current local Linux build.
 
-The route includes idle time between interactive commands. Add an
+The raw route includes idle time between interactive commands. New step
+records include `recorded_at` and `idle_seconds`. The [replay compiler](recordings/README.md)
+can remove decision delays while preserving recorded loading transitions. Add an
 `{"expect_log": "literal text", "timeout": 30}` step to wait for specific
 evidence in the active game log. A completed input sequence confirms that the
 pad actions ran. Use screenshots or a log assertion to verify the gameplay
@@ -355,8 +351,8 @@ python3 tools/playtest_autopilot.py --base "$BASE" face 5650 6250
 headings within one degree and fail if the turn is interrupted or times
 out. Check the reported position separately for collision or drift.
 The original three-coordinate teleport still works. Teleports and turns
-use a development file outside the recorded controller route. Replays
-need to repeat those commands separately.
+use a development file outside the recorded controller route. The autopilot records these requests in
+`poses.jsonl`. Review them before relying on a controller replay.
 
 ### Built-in playtest actions
 
@@ -519,6 +515,11 @@ are raw 32-bit words at the two known player damage offsets. The second is
 null if the readable region ends early. Their meaning on other actor types
 still needs confirmation.
 
+`cells` reports up to 32 matching destructible objects. The scan checks
+category 11 first and accepts pools of up to 8,192 entries. Compare `hp`
+(resource health), `mask` and the raw `hp840` field with the encounter
+and a fresh screenshot. Empty results alone cannot establish a cleared room.
+
 Use `--lock-health` on a copied profile to enable both telemetry and the local
 player's native god-mode damage switches. The hook resolves the active pawn
 every time, including after a reload. Read `health_lock_active` to confirm
@@ -555,15 +556,11 @@ and the first neutral poll.
 
 ## Test fixtures
 
-[checkpoints/](checkpoints/) holds eight manual campaign saves spanning the
-Hall of Heroes through the deep serpent vault, each a complete user-data root.
-`tools/restore_checkpoint.sh <name> [destination]` restores one; it replaces the
-destination only when that already looks like a Too Human profile, and the
-default destination is the launcher's `port/userdata`.
+The [checkpoint index](checkpoints/README.md) lists eight Chapter 1
+profiles. Use a new destination for any restore. The restore script can
+replace an existing character. Chapter 2 snapshots are local to the
+development machine.
 
-[recordings/](recordings/) holds deterministic input recordings for boot, menu
-and campaign regression runs. Replay with
-`TOOHUMAN_INPUT_REPLAY=recordings/<file> ./tools/launch.py --mute 0`, using the
-same user data root the recording was captured against.
-
-Both hold only save/input state, never original game content.
+The [recordings index](recordings/README.md) distinguishes JSON routes
+from raw pad traces. The third legacy trace is entirely neutral. Verify
+the resulting map, flags and frame after a replay.

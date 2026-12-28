@@ -6,6 +6,20 @@ Only `resume`, `advance`, `combat` and `close` can start, drive or stop the
 game. They preview unless given `--execute`. The other commands inspect
 files or create artifacts.
 
+## Choose the right directory
+
+| Input | What it contains |
+| --- | --- |
+| `--base DIR` | Session root with `run/` and, for interactive sessions, `stdin` and `out.log` |
+| `atlas --merge DIR/run` | Extra recording directory with `steps.jsonl` |
+| `resume --profile PROFILE` | A [bundled checkpoint name](../checkpoints/README.md) or a profile directory containing a campaign slot |
+| `checkpoint --store STORE` and `resume --latest STORE` | Parent of the published snapshots, outside the active profile |
+
+For a machine without the local Ice Forest recordings, start with the
+[offline profile check](PLAYTEST-QUICKSTART.md#check-the-starting-point-offline).
+The [recordings guide](../recordings/README.md) explains raw input traces
+and JSON recipes.
+
 ## Review a previous run offline
 
 This example uses the local Ice Forest recordings while they remain in
@@ -13,7 +27,7 @@ This example uses the local Ice Forest recordings while they remain in
 new output directory for the next session.
 
 ```bash
-review=$(mktemp -d /tmp/toohuman-review.XXXXXX)
+review=$(mktemp -d /tmp/toohuman-review.XXXXXX) || exit 1
 python3 tools/campaign.py --base /tmp/kilo/ch2-run28 watch
 python3 tools/campaign.py --base /tmp/kilo/ch2-run23 diagnose
 python3 tools/campaign.py --base /tmp/kilo/ch2-run28 atlas \
@@ -61,7 +75,7 @@ health lock. Omit `--lock-health` when testing ordinary damage or death.
 ```bash
 export TOOHUMAN_BUILD_DIR="${th_build:?set th_build from the handoff}"
 export SDK_LIB="$TOOHUMAN_BUILD_DIR"
-BASE=$(mktemp -d /tmp/toohuman-session.XXXXXX)
+BASE=$(mktemp -d /tmp/toohuman-session.XXXXXX) || exit 1
 export BASE
 store="$HOME/.local/share/kilo/toohuman-campaign-checkpoints"
 th_ap() { python3 tools/playtest_autopilot.py --base "$BASE" "$@"; }

@@ -4,6 +4,22 @@ For one-command startup, monitoring, maps and route planning, use the
 [campaign tools](CAMPAIGN-TOOLS.md). Choose one startup method per session.
 The manual steps below use a separate FIFO keeper.
 
+## Check the starting point offline
+
+The [handoff](DEEPSEEK-HANDOFF.md) uses local Ice Forest snapshots.
+On another machine, use a [bundled checkpoint](../checkpoints/README.md)
+and your own build with `check_save`. For example, from the repository root
+after building the [native checks](../PORT.md#offline-checks) run
+
+```bash
+th_profile=07-frozen-plaza
+th_build="$PWD/port/out/build/linux-amd64-release"
+python3 tools/campaign.py resume --build "$th_build" --profile "$th_profile" --base "$(mktemp -d /tmp/toohuman-preview.XXXXXX)"
+```
+
+This validates the profile without starting Xvfb or the game. Set the
+desired profile and build again before a live session.
+
 ## Start a copied session manually
 
 Set `th_profile` and `th_build` from the [campaign handoff](DEEPSEEK-HANDOFF.md).
@@ -99,7 +115,18 @@ of the campaign slots, run
 A valid old save can still pass this check. Confirm a new write before
 closing. If a dialog remains, inspect it. B cancels SAVE & QUIT.
 
-## Close after saving
+## Back up and close after saving
+
+After confirming a fresh campaign write, publish a checked snapshot.
+
+```bash
+store="$HOME/.local/share/kilo/toohuman-campaign-checkpoints"
+python3 tools/campaign.py checkpoint --store "$store"
+```
+
+Check for `snapshot_created`. The following shutdown commands apply only
+to the manual keeper started above. Sessions launched with `campaign.py
+resume` use `python3 tools/campaign.py close --execute` instead.
 
 ```bash
 kill "$th_keeper" 2>/dev/null || true

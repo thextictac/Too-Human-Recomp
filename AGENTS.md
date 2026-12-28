@@ -81,3 +81,16 @@ the runner and FIFO.
   `extracted/`. Also run `ruff check tools/campaign*.py tools/test_campaign*.py`
   and `git diff --check`. Keep local profiles, run artifacts, binaries,
   game data and generated code out of tooling commits.
+
+## Keeping project status current
+
+After verifying a milestone, update the [README](README.md), [handoff](docs/DEEPSEEK-HANDOFF.md),
+[issues](docs/KNOWN-ISSUES.md) and [development log](DEVLOG.md) together.
+Refresh [`.recomp.json`](.recomp.json) for the
+[Too Human listing](https://recomp.fyi/game/too-human-xbox-360). The board
+reads the default branch. Validate the file against its
+[JSON schema](https://recomp.fyi/schema/v1.json) before publishing.
+Keep `original.sha1` tied to `extracted/default.xex`. Put save digests in
+the handoff to avoid the board identifying a save as the required game file.
+Use the [status definitions](https://recomp.fyi/spec) when changing
+`in-progress`.
