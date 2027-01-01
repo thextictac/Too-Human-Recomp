@@ -6,7 +6,7 @@ The manual steps below use a separate FIFO keeper.
 
 ## Check the starting point offline
 
-The [handoff](DEEPSEEK-HANDOFF.md) uses local Ice Forest snapshots.
+The [handoff](DEEPSEEK-HANDOFF.md) uses a local World Serpent snapshot.
 On another machine, use a [bundled checkpoint](../checkpoints/README.md)
 and your own build with `check_save`. For example, from the repository root
 after building the [native checks](../PORT.md#offline-checks) run

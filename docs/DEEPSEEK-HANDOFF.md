@@ -1,101 +1,159 @@
 # DeepSeek campaign handoff
 
-## Resume from the Ice Forest stair save (runs 23–28, December 27)
+## Resume from the upper Well Control Room save (run 34, January 1, 2027)
 
-**Last review, December 27, 2026.** Run 28 ended. Check for a newer
-session before starting a fresh copy, and launch only when asked to play.
-The next goal is to explain the stalled damage phase around Z 49,104.
-Use the [open issues](KNOWN-ISSUES.md#10-priority-order) for the test order.
-Use the [campaign tools](CAMPAIGN-TOOLS.md) to inspect recorded runs,
-start a copied session with one command or preserve a verified snapshot.
-The [quickstart](PLAYTEST-QUICKSTART.md) also covers manual startup.
-Set these variables from the repository root. Both paths are local to the
-development machine. The staged build includes the run 23 callback and the new
-cell scan. It passed offline checks and still needs a live gameplay check.
+Run 34 closed cleanly. Check for newer sessions before launching. Play only
+when requested and use a fresh copy. The following paths are machine-local.
+From the repository root, preview the saved profile without starting the game.
 
 ```bash
-th_profile="$HOME/.local/share/kilo/toohuman-ch2-w12-stair-save-20261226"
+th_store="$HOME/.local/share/kilo/toohuman-ch2-ws-wellcontrol-upper-20270101"
+th_profile="$th_store/campaign-20270101-090522-66fc50da"
+th_build="$PWD/port/out/ws-lift-20270101"
+python3 tools/campaign.py resume --profile "$th_profile" --build "$th_build" --base "$(mktemp -d /tmp/th-preview.XXXXXX)"
+```
+
+- **Verified save.** Step 78 recorded a manual save near
+  `(12018,29228,6841)` on `w03_04_wellcontrolroom_pers`. Native `check_save`
+  passed with 11,744 used bytes out of 14,336. Campaign SHA-256
+  `f3231dd2e6d97fe6fe5e8acaa37d832597601a0d80d96393a856e0c8b61e79dc`.
+  The actual reload position remains unknown.
+- **Previous reload.** Run 34 loaded run 33's later phase-two snapshot
+  `toohuman-ch2-ws-wellcontrol-phase2-20270101/campaign-20270101-085706-6db80e21`.
+  Step 7 showed `playing` near `(12032,21757,-2717)` with 1,340 HP,
+  health lock and `CHK_WORLD_SERPENT_1`. The earlier `_c3_` checkpoint
+  below belongs to a different phase.
+- **Next playtest.** Cold-load a copy of the upper save and record the spawn,
+  health and flags. Recheck `GAME_F_WS_WELL_2` (step 571) and
+  `GAME_F_WALK_ON_WATER_POWER_ACTIVE` (step 698). Both appeared after the
+  save. Verify a new checkpoint after recovering those flags. Inspect the
+  minimap before moving. The recording includes pose commands and position
+  jumps, so avoid blind controller replay.
+- **Offline review.** Run `python3 tools/campaign.py --base /tmp/kilo/ch2-run34 diagnose`
+  while the recording is available. See the [campaign guide](CAMPAIGN-TOOLS.md)
+  and [test priorities](KNOWN-ISSUES.md#10-priority-order).
+
+## Earlier Well Control Room checkpoint (run 33, January 1)
+
+The first pass used `port/out/iceforest-20261227`.
+
+- The verified manual-save snapshot is
+  `$HOME/.local/share/kilo/toohuman-ch2-worldserpent-wellcontrol-20270101/campaign-20270101-062041-b5abf70b`.
+  Its campaign save SHA-256 is
+  `b84b1efa1b6dea36bb8071ea33d66eb73e3a25f9b782e9c7a27a21349aa92a29`
+  (14,336 bytes, 11,520 used; native `check_save` reports
+  `OK (campaign, 11520 used bytes)`). Cold reload of this snapshot has not
+  been tested.
+- Checkpoint: `w03_04_c3_wellcontrolroom_pers`, position
+  `(12021.1, 21023.6, -2712.8)`, health `1340/1340`, 42 game flags.
+  `checkpoint_flags` includes `CHK_WORLD_SERPENT_1` in addition to Hall of
+  Heroes 1–3 and Ice Forest 1–4. Map flags include `GAME_F_WS_WELL_1`;
+  `GAME_F_GOING_TO_W03` was set earlier in the Aesir C3 shrine, and Push is
+  active.
+- Route completed: Aesir C3 shrine tree north indentation triggered
+  `GAME_F_GOING_TO_W03`; east exit corridor to `w00_02_AesirLobby_pers`, lift
+  to Aesir Junction Room, north through the junction and Aesir-logo elevator
+  alcove, across the bridge, Airport approach cutscene, and World Serpent
+  arrival at `w03_02_c3_entrancewell_pers`. Well at `(-3792,-3456,-720)` led
+  to Cyberspace; Push was solved at rune pad `(20760,9616)` facing boulder
+  `(21021,10100)` with LB recenter then RT held for 90 polls. Returned through
+  the bright passage, followed Thor north through the walkway collapse
+  (landing near `(-3952,1708)`), crossed `entrancewell`, and transitioned
+  around `x~8500` to `w03_03_c3_turbinebarracks_pers`. Crossed the spinning
+  floor, cleared the upper y13k chamber (10 × `0x820f5640` +
+  2 × `0x82103798`), descended the long path, and deliberately entered the
+  lower reinforcement trigger `(10891,16176)` before clearing all three
+  spawned squads (17 × `0x820f5640` + 2 × `0x82103798`; three distant
+  `0x820f8150`/`0x820f96d0` left behind). The west gate opened, and the
+  checkpoint corridor north through the open final door transitioned to the
+  Well Control Room.
+- **Do not save/reload at the Turbine lower checkpoint mid-encounter.** Saving
+  and closing there after clearing only the visible lower wave, then reloading
+  later (observed December 28), spawned at `(11434,16109)` in
+  `w03_03_c3_turbinebarracks_pers`. The lower wave reset, but clearing it did
+  not open the west gate near `x~11065`; the trigger centered `(10891,16176)`
+  was unreachable behind that gate, later reinforcement squads and the exit
+  monitor stayed inactive, the final exit door stayed closed, and hostiles
+  telemetry showed zero after clears. The working workaround on January 1 was
+  to reload the earlier verified Ice Forest snapshot and replay Aesir and the
+  World Serpent, entering the `(10891,16176)` trigger before clearing the lower
+  wave. This is a game/sequence-state bug not yet root-caused in recomp code.
+- **Tooling note.** Autopilot `save` reported `action_failed` when `check_save`
+  timed out after 15 seconds, although the save file had been written; running
+  `check_save` manually returned `OK`. The timeout needs a bump or retry.
+- Observation, identity unconfirmed: orange spider actor `0x82196c70`
+  (HP `492/592`) follows the player, shows an A prompt and takes no tracked
+  damage; left alive.
+
+### Review run 33 offline
+
+```bash
+python3 tools/campaign.py --base /tmp/kilo/ch2-run33 watch
+python3 tools/campaign.py --base /tmp/kilo/ch2-run33 diagnose
+```
+
+## Previous checkpoint: cleared Ice Forest snapshot (run 30, December 28)
+
+**Last review, December 28, 2026.** Run 30 completed Ice Forest and the game
+transitioned to `w00_03_AesirC3Shrine_pers`. Run 31b verified this reload.
+
+```bash
+th_store="$HOME/.local/share/kilo/toohuman-ch2-iceforest-clear-20261228"
+th_profile="$th_store/campaign-20261228-082045-11acd242"
 th_build="$PWD/port/out/iceforest-20261227"
 ```
 
-- The stair snapshot matches run 26's campaign file. SHA-256 is
-  `37591535c9461a646cb89e9b259f40d08581e087ec93d6a60f231cf581b00614`.
-  `check_save` passed with 10,888 used bytes. Runs 27 and 28 both loaded this
-  profile with 1,321 HP near `(-156550,-152650,34212)`. The checkpoint field
-  still says `w02_11_Tree_Forest_pers`. The stairs and the upper arena are
-  farther along than the reload position. Ignore inherited `out.log` and
-  `player-state-at-close.json` inside the profile. Use the new run's telemetry.
-- The fallback `toohuman-ch2-w0212-north-save-20261226` matches run 23
-  (`5cab6933…c63d0f`, 10,608 used bytes). Run 26 loaded it at 1,303 HP.
-  The earlier gate-open snapshot already reloaded in runs 21–23.
-- Run 28's last campaign write was at 03:24, well before the upper arena.
-  Inputs ended at 06:01, the launcher reported exit -9 at 12:58, and
-  `summary.json` showed zero guest faults and no unregistered calls.
-  The last telemetry at `(-167228,-202494,55632)` is useful for diagnosis.
-  It is not a saved resume point.
+- The verified post-boss snapshot is
+  `$HOME/.local/share/kilo/toohuman-ch2-iceforest-clear-20261228/campaign-20261228-082045-11acd242`.
+  Its campaign save SHA-256 is
+  `75225f11d57e4090508c306f1e51f6e7a2c790b407e44e70f08646fa84a9fc67`
+  (14,336 bytes, 11,448 used; native `check_save` reports `OK`). The save was
+  written by the game during the post-boss cutscene on December 28 at 08:17:30
+  local.
+- Cold-reload verified: `resume --latest "$th_store" --build "$th_build"
+  --lock-health --execute --wait-ready` resumed at
+  `w00_03_AesirC3Shrine_pers`, position `(-19728,-10976,92.7)`, 1,340 HP,
+  status `playing`, with `GAME_F_ICE_FOREST_DONE` in `game_flags`. The reload
+  copy was `/tmp/kilo/ch2-run31b`. Screenshot `run/frame-0008.png` shows the
+  shrine gameplay area.
+- Cold boot reached title only after `TOOHUMAN_BOOT_TIMEOUT=90`: the default
+  30-second check timed out while Vulkan pipelines were still compiling. From
+  the title, `tap start` opens the menu and `tap a` selects **Continue
+  Campaign**; wait for status `playing` after the loading screen.
+- Run 30 used the December 27 build and started from the run 26 stair snapshot
+  (`37591535…00614`, 10,888 used bytes). It cleared all four elevated Hod
+  damage phases, the lower barrier emitters, final escorts and the ground Hod
+  fight, then survived the post-boss cutscene into the shrine. `run30` closed
+  with `summary.json` status `complete`, `guest_faults: 0` and
+  `unregistered_calls: {}`.
+- Final fight mechanics that mattered: clear nearby/elevated escorts before
+  Hod, then chase Hod dynamically and fire sustained close-range bursts.
+  After each burst window Hod relocated. A working loop was `go_to` to under
+  220 units, `face_toward`, then repeated `fire(polls=30)`; close hits dealt
+  roughly 141–423 HP per burst, with misses after yaw changes fixed by
+  re-facing. Melee hits landed slowly (94 HP observed). `campaign.py combat
+  --execute` landed one hit but stopped with `approach_blocked` at its stop
+  distance. Full evidence is in `/tmp/kilo/ch2-run30` and the dated run 30
+  entries in [KNOWN-ISSUES](KNOWN-ISSUES.md).
 
-### Review the encounter offline
-
-These commands read the local recordings if still available. The first
-shows the long idle period. The second locates the guest call by timestamp.
-The third renders the frame just before the first HP drop.
-
-```bash
-review=$(mktemp -d /tmp/toohuman-encounter.XXXXXX) || exit 1
-python3 tools/campaign.py --base /tmp/kilo/ch2-run28 watch
-python3 tools/campaign.py --base /tmp/kilo/ch2-run23 diagnose
-python3 tools/campaign.py --base /tmp/kilo/ch2-run23 minimap --step 5368 --radius 2400 --output "$review/arena.png"
-```
-
-### Reproduce the first four damage events
-
-Check the current floor before moving. Run 28's `steps.jsonl` has large
-position changes at steps 706, 2053 and 2235. Inspect those transitions
-visually. The route file omits development turns and teleports, so replay
-alone cannot establish a continuous walking route.
-
-At the upper circular platform, compare a fresh frame with
-`/tmp/kilo/ch2-run23/run/frame-5369.png`. Use the following commands from
-the quickstart session. `track` uses the development yaw command, then an
-LB tap and a 30-poll RT burst. It checks the same actor pointer on each
-sample and stops on the first observed HP drop. A nonzero exit means damage
-was unconfirmed. Inspect the frame and height before another attempt.
+### Review the completed run offline
 
 ```bash
-python3 tools/playtest_autopilot.py --base "$BASE" nearby
-python3 tools/playtest_autopilot.py --base "$BASE" track 0x821ab850 --rounds 20
-python3 tools/playtest_autopilot.py --base "$BASE" shot --fresh
+python3 tools/campaign.py --base /tmp/kilo/ch2-run30 watch
+python3 tools/campaign.py --base /tmp/kilo/ch2-run30 diagnose
 ```
 
-Run 23 recorded these four drops in `/tmp/kilo/ch2-run23/run/steps.jsonl`.
-The actor moved to a lower level each time. These positions are observations
-for comparing floors, not movement commands.
-
-| Step | Player XYZ | Target HP |
-| --- | --- | --- |
-| 5369 | -167241, -202489, 55632 | 26719 → 25384 |
-| 6130 | -167297, -202262, 54256 | 25384 → 24049 |
-| 6960 | -166832, -200979, 52915 | 24049 → 22714 |
-| 7780 | -166633, -200268, 51172 | 22714 → 21379 |
-
-Both damage words stayed zero throughout those drops. Do not filter the
-actor out on that basis. In run 28 the actor had 28,930 HP throughout.
-At steps 3421–3440 yaw stayed at 114.3° while the actor changed sides.
-Watch the HP delta, vertical offset and new position before pursuing it.
-The next damage phase after the fourth drop is unresolved. At the lower
-floor (Z ≈ 49104), inspect `nearby --radius 8000` and get a fresh frame.
-Run 23's actor settled near `(-168363,-197778,49110)` with 21,379 HP.
-Frame 9602 shows it against a wall even with the player about 112 units
-away. Check the other enemies and any destructibles before repeating fire.
-The one unregistered call at `0x824D6DD0` occurred between steps 9069 and
-9070 by frame timestamps. Check for recurrence on the staged build. Its
-relationship to progression is unknown.
+The earlier stair-save note (`toohuman-ch2-w12-stair-save-20261226`,
+`37591535…00614`, 10,888 used bytes) is superseded by the clear snapshot,
+which is in turn superseded by the World Serpent snapshot above.
+Run 23's floor positions and the four early drop steps remain in its
+`steps.jsonl` and in the December 27 [DEVLOG](../DEVLOG.md) entries.
 
 ## Archive
 
 Everything below records prior sessions. The older commands, paths and
-coordinates describe their original runs. Use the stair snapshot above for
-current work. The session 92 roof puzzle was solved by targeting horizontal
+coordinates describe their original runs. Use the World Serpent snapshot above
+for current work. The session 92 roof puzzle was solved by targeting horizontal
 drums. The run 20 gate save subsequently reloaded in runs 21–23.
 
 ## Historical notes from the gate-open save (sessions 93–94)
@@ -112,10 +170,9 @@ holds `out.log` (68 MB), `logs/` and `player-state-at-close.json`. Runs 21–23 
 reloaded at `(-173082,-154361,34209)` with 38 flags. The Cyberspace entry
 flag `GAME_F_IF_WELL_3` was absent at spawn.
 
-**The game is closed at the user's request.** Game pid `4013687` was killed
-with SIGTERM after the save was written; the playtest runner and FIFO keeper
-exited. No game/playtest processes remain. Do not restart until the user asks
-to resume.
+**That earlier session was closed at the user's request.** Game pid `4013687`
+was killed with SIGTERM after the save was written; the playtest runner and
+FIFO keeper exited. Use the latest snapshot at the top of this file.
 
 ### Run 20 campaign position
 - Run19/20 cleared `w02_09` and `w02_10a` (including the C3 arena), entered

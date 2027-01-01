@@ -61,6 +61,7 @@ class Session:
         self.out = Path(out)
         self._fh = None
         self._last_drive = None
+        self.last_crossing = None
 
     # ---- IO plumbing -----------------------------------------------------
     @staticmethod
@@ -409,6 +410,7 @@ class Session:
     def go_to(self, tx, ty, tol=90.0, max_cycles=40, buzz=None, verbose=True,
               jump=False, max_polls=16, allow_crossing=False):
         """Walk to world XY. Recalibrate on drift and bound wall/oscillation recovery."""
+        self.last_crossing = None
         if not all(map(math.isfinite, (tx, ty, tol))) or tol <= 0 or max_polls < 1:
             raise ValueError("expected finite coordinates, positive tolerance and poll limit")
         burst = min(20, int(max_polls))
@@ -492,8 +494,10 @@ class Session:
             if stalled or along < .6 * displacement or rate < .35 * peak_speed:
                 basis = None
             self._last_drive = (time.monotonic(), moved, probe, basis) if basis else None
-            if remaining <= tol or (allow_crossing and self._bounded_crossing(
-                    p, moved, tx, ty, tol, dist)):
+            if remaining <= tol:
+                return True
+            if allow_crossing and self._bounded_crossing(p, moved, tx, ty, tol, dist):
+                self.last_crossing = tuple(moved)
                 return True
             peak_speed = max(peak_speed, rate)
             if remaining <= best - progress_eps:

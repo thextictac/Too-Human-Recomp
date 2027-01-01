@@ -59,7 +59,22 @@ the runner and FIFO.
    ends the runner without saving. Wait for `run/summary.json`. Only a
    cold reload of another copy establishes the actual spawn and progress.
 
-## Ice Forest evidence and validation
+### World Serpent tooling notes · January 1, 2027
+
+- Use `nearby` to read health, damage events and actor pointers together.
+  `track VT --ptr PTR` pins a target in a crowd. Check the JSON result even
+  on exit zero. Only `hp_dropped` confirms damage. Recheck `probable_kill`
+  and wait for stable footing after `yaw_unsettled`.
+- `combat --execute --ruiner` tries RB once at close range. Two weak melee
+  bursts trigger aimed RT fire. Verify the gate or reinforcement trigger
+  independently of a local clear.
+- `follow` and `advance` allow bounded intermediate crossings. Final arrival
+  stays strict. On a rotating floor, inspect the trail before retrying.
+- `checkpoint` can infer the build from the session launcher log. Specify
+  `--build DIR` to override it. Runner shutdown and host Goal status are
+  separate. See [stopping at a checkpoint](docs/CAMPAIGN-TOOLS.md#stopping-at-a-checkpoint).
+
+## Earlier Ice Forest evidence and validation
 
 - The stair snapshot reloaded near `(-156550,-152650,34212)` with 1,321 HP.
   Run 28's upper platform position postdates its last save. The atlas
@@ -67,9 +82,9 @@ the runner and FIFO.
   break before planning a walking route.
 - Run 23's unregistered call to `0x824D6DD0` with LR `0x824E91D4` occurred
   near step 9069. The update registers the five-instruction function and
-  expands the destructible-cell scan. Recheck the encounter, live cell
-  counts and save confirmation on a copied profile during the next playtest.
-  The lower-floor damage phase remains unresolved.
+  expands the destructible-cell scan. Run 30 confirmed live cells, defeated Hod
+  and finished Ice Forest without unregistered calls. See the handoff for
+  the current World Serpent save and remaining reload checks.
 - Offline measurements on the development machine reduced the stair
   profile copy from 356 MB to 2.1 MB with identical campaign and user
   profile hashes. A simulated three-leg walk took 7 inputs instead of 15.

@@ -19,18 +19,18 @@ unverified.
 
 ## Current status
 
-**December 27, 2026 · Chapter 2, Ice Forest.** Testing has progressed past
-GRNDL-1, through the Aesir Hub and Docking Bay, and into Ice Forest. The
-latest verified save reloads near the entrance to the forest stair route.
-Two runs reached the upper platforms. The moving enemy took damage on four
-successive floors in one run. Progress beyond that encounter is still open.
+**January 1, 2027 · World Serpent.** Assisted testing cleared Ice Forest
+and reached the Well Control Room. Run 34 reloaded a phase-two save there,
+then recorded the second well and Walk on Water flags. Both appeared after
+the latest verified manual save. A cold reload of that save is still pending.
 
 | Area | Verified on the Linux development machine |
 | --- | --- |
 | Startup | Intro video, audio, title screen, character creation and Continue Campaign |
 | Hall of Heroes | Movement, combat, wells, GRNDL-1 defeat and transition into Chapter 2 |
-| Ice Forest | Tree push, roof collapse, hidden arena, C3 arena, forest well and golden Lift gate through `w02_11` |
-| Saves and menus | Manual saves and several autosaves reload. A weapon change and a skill allocation survived a cold restart. Some menu script errors remain. |
+| Ice Forest | Tree push, roof collapse, hidden arena, C3 arena, forest well and golden Lift gate through `w02_11`, all elevated Hod damage phases, final ground fight, post-boss cutscene and transition to `w00_03_AesirC3Shrine_pers` |
+| World Serpent | Aesir C3 shrine through Aesir Junction/bridge and Airport approach to `w03_02_c3_entrancewell_pers`; well journey and Cyberspace Push; walkway collapse, `w03_03_c3_turbinebarracks_pers`, upper chamber, lower reinforcement squads and transition to `w03_04_c3_wellcontrolroom_pers` |
+| Saves and menus | Manual saves and several autosaves reload. The verified post-boss autosave cold-reloaded into the Aesir shrine with `GAME_F_ICE_FOREST_DONE`; run 34 loaded `w03_04_wellcontrolroom_pers` with `CHK_WORLD_SERPENT_1`. The upper-room save passes native `check_save`. A weapon change and a skill allocation survived a cold restart. A save/reload softlock remains at the Turbine lower checkpoint mid-encounter (see known issues). Some menu script errors remain. |
 | Controls and graphics | Keyboard, mouse, controller input and the F4 settings overlay. The development machine has reached 60+ fps at 2× internal resolution in tested scenes. |
 | Other platforms | Untested |
 

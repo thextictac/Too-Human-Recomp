@@ -41,5 +41,5 @@
       "url": "https://github.com/thextictac/Too-Human-Recomp/blob/main/docs/CAMPAIGN-TOOLS.md"
     }
   ],
-  "notes": "Experimental Linux x86-64 build. Hall of Heroes is cleared through GRNDL-1. Chapter 2 reaches Ice Forest, including the forest well and Lift gate. Manual saves reload into gameplay there. The moving enemy encounter on the upper platforms remains open. Testing includes assisted runs. F4 edits controls and graphics. Requires your own extracted USA disc. The SHA-1 identifies default.xex. Source build required. Outside contributions are closed."
+  "notes": "Experimental Linux x86-64 source build. Assisted testing cleared Hall of Heroes and Ice Forest, then reached the World Serpent Well Control Room. A phase-two save reloaded there. The second well and Walk on Water flags appeared after the latest verified save. Reloading mid-fight in the lower Turbine Barracks can block progress. A full playthrough remains unverified. F4 edits controls and graphics. Requires your own extracted USA disc. The SHA-1 identifies default.xex. Outside contributions are closed."
 }

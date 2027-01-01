@@ -2,7 +2,7 @@
 
 Chronological development record. Earlier entries describe the build and
 open questions at that time. For current work see the [port guide](PORT.md),
-[Ice Forest handoff](docs/DEEPSEEK-HANDOFF.md) and [test priorities](docs/KNOWN-ISSUES.md#10-priority-order).
+[campaign handoff](docs/DEEPSEEK-HANDOFF.md) and [test priorities](docs/KNOWN-ISSUES.md#10-priority-order).
 
 Format per entry: **SYMPTOM → ROOT CAUSE → FIX → EVIDENCE/PREVENTION**
 
@@ -4413,3 +4413,113 @@ The board had displayed the earlier `w02_07` save digest as a game hash.
 Keep checkpoint hashes in the handoff and leave the executable check in
 the README. The [directory specification](https://recomp.fyi/spec) defines
 `playable` as requiring a full playthrough. Keep `in-progress` until then.
+
+## December 27–28 — Ice Forest completion (run 30)
+
+Run 30 started from the run 26 stair save with the staged December 27 build
+and completed the Ice Forest encounter without navigation teleports.
+
+- **Platform phases.** Destroying each elevated platform tier lowered Hod
+  through `28930 → 27484 → 26038 → 24592 → 23146`. The lower-floor HP-1577
+  barrier cells at `z51025` (`0x44687800`, `0x44686800`) had to be destroyed
+  to open the blocked corridor gates.
+- **Final fight.** After the shaft descent and barrier route, run 30 cleared
+  the landing and five ground-floor escorts, including the elevated
+  `0x821060c8`. Hod then fought on the ground with 23,146 HP. Close-range
+  `face_toward` + repeated `fire(polls=30)` bursts were far more effective
+  than long-range shots (141–423 HP per burst); melee landed 94 HP. Hod
+  jumped away after sustained windows, so the working method was a dynamic
+  `go_to` chase to under 220 units, `face_toward`, repeated close bursts, and
+  re-facing after misses or relocation. `campaign.py combat --execute` landed
+  one hit but stopped with `approach_blocked` near its stop distance.
+- **Completion and save.** Hod disappeared after the last burst, then the game
+  played the post-boss cutscene and transitioned to `w00_03_AesirC3Shrine_pers`
+  at 1,340 HP. The transition autosaved during the cutscene: 11,448 used bytes,
+  SHA-256 `75225f11d57e4090508c306f1e51f6e7a2c790b407e44e70f08646fa84a9fc67`,
+  native `check_save` OK. `checkpoint --store` preserved it at
+  `~/.local/share/kilo/toohuman-ch2-iceforest-clear-20261228/campaign-20261228-082045-11acd242`.
+- **Cold reload.** A separate `resume --latest` copy reached ready only after
+  setting `TOOHUMAN_BOOT_TIMEOUT=90` (default 30 seconds expired during first
+  Vulkan pipeline compilation). From the title, `start` then `a` on Continue
+  Campaign resumed at the shrine with 1,340 HP and
+  `GAME_F_ICE_FOREST_DONE`; screenshot `/tmp/kilo/ch2-run31b/run/frame-0008.png`.
+  Run 31b verified the shrine reload.
+- **Tooling evidence.** Run 30 closed cleanly with `summary.json` status
+  `complete`, `guest_faults: 0` and `unregistered_calls: {}`. The expanded
+  `cells` telemetry returned live destructible records and guided the barrier
+  and platform clear. Run 30's actions and diagnostics remain under
+  `/tmp/kilo/ch2-run30`. No source or tooling files changed for this run.
+
+## January 1 — World Serpent Well Control Room checkpoint 1 (run 33)
+
+Run 33 used the staged December 27 build and continued from the cleared Ice
+Forest snapshot through Aesir and the World Serpent to the Well Control Room
+checkpoint.
+
+- **Checkpoint.** Reached `w03_04_c3_wellcontrolroom_pers` at
+  `(12021.1, 21023.6, -2712.8)`, health `1340/1340`, 42 game flags.
+  `checkpoint_flags` includes `CHK_WORLD_SERPENT_1` in addition to Hall of
+  Heroes 1–3 and Ice Forest 1–4. Map flags include `GAME_F_WS_WELL_1`;
+  `GAME_F_GOING_TO_W03` was set earlier in the Aesir C3 shrine, and Push is
+  active.
+- **Save.** Manual Save Game passed native `check_save` with
+  `OK (campaign, 11520 used bytes)`. The campaign save is 14,336 bytes, SHA-256
+  `b84b1efa1b6dea36bb8071ea33d66eb73e3a25f9b782e9c7a27a21349aa92a29`.
+  `checkpoint --store` preserved it at
+  `~/.local/share/kilo/toohuman-ch2-worldserpent-wellcontrol-20270101/campaign-20270101-062041-b5abf70b`.
+  Cold reload of this snapshot has not been tested.
+- **Route.** Walked around the Aesir C3 shrine tree to the north indentation
+  to trigger `GAME_F_GOING_TO_W03`, then took the east exit corridor to
+  `w00_02_AesirLobby_pers`, the lift to Aesir Junction Room, north through the
+  junction and Aesir-logo elevator alcove, across the bridge, through the
+  Airport approach cutscene, and arrived at `w03_02_c3_entrancewell_pers`.
+  Used the well at `(-3792,-3456,-720)` into Cyberspace and solved Push at the
+  rune pad `(20760,9616)` facing the boulder `(21021,10100)` (LB recenter,
+  then hold RT for 90 polls). Returned through the bright passage, followed
+  Thor north through the walkway collapse (landing near `(-3952,1708)`),
+  crossed `entrancewell` and transitioned around `x~8500` into
+  `w03_03_c3_turbinebarracks_pers`. Crossed the spinning floor, cleared the
+  upper y13k chamber (10 × `0x820f5640` + 2 × `0x82103798`), descended the
+  long path, and entered the lower reinforcement trigger at `(10891,16176)`.
+  Cleared all three spawned squads (17 × `0x820f5640` + 2 × `0x82103798`;
+  three distant `0x820f8150`/`0x820f96d0` left behind). The west gate opened;
+  walked the checkpoint corridor north through the open final door into the
+  exit volume near `(12050,21100)` and transitioned to the Well Control Room.
+- **Observation.** The orange spider actor `0x82196c70` (HP `492/592`) follows
+  the player, takes no tracked damage and shows an A prompt; left alive. Its
+  identity is not confirmed.
+- **Sequence softlock and workaround.** Discovered December 28: saving and
+  closing at the Turbine lower checkpoint after clearing only the visible
+  lower wave, then reloading later, spawned at checkpoint `(11434,16109)` in
+  `w03_03_c3_turbinebarracks_pers`. The lower wave reset active
+  (17 × `0x820f5640` + 2 × `0x82103798`), but clearing it did not open the
+  west gate near `x~11065`. The trigger volume centered `(10891,16176)` was
+  unreachable behind that gate, leaving later reinforcement squads and the
+  exit monitor inactive and the final exit door closed; hostiles telemetry
+  showed zero after clears. Workaround: reloaded the earlier verified Ice
+  Forest snapshot and replayed Aesir and the World Serpent, entering the
+  `(10891,16176)` trigger before clearing the lower wave. Do not save/reload
+  at the Turbine lower checkpoint mid-encounter until this is fixed. Marked as
+  a game/sequence-state bug, not root-caused in recomp code.
+- **Tooling observation.** Autopilot `save` reported `action_failed` after
+  `check_save` timed out at 15 seconds, although the save file had been
+  written; a manual `check_save` returned `OK`. The check timeout needs a
+  bump or retry. No source or tooling files changed for this run.
+
+## January 1, 2027 — World Serpent second well and route tooling
+
+- Run 33 continued through the entrance and Turbine Barracks again, reaching
+  `w03_04_wellcontrolroom_pers`. The manifest now registers the 12-byte
+  adjustor thunk at `0x823E3620` reported with LR `0x829E3BC8`. The staged
+  `ws-lift-20270101` binary contains the symbol. The entrance call still
+  needs a live retest (AN-20).
+- Run 34 loaded the later phase-two snapshot with health lock active. The
+  upper-room manual save passed native verification at step 78. The second
+  well flag appeared at step 571 and Walk on Water at step 698. The run
+  closed after 3,657 steps with zero guest faults or unregistered calls.
+  See the [handoff](docs/DEEPSEEK-HANDOFF.md) for the pending reload.
+- The December 28 tools added pointer targeting, transient combat outcomes,
+  close-range fire fallback, optional Ruiner and session build discovery.
+  Automated routes now accept bounded intermediate crossings like manual
+  routes. Knockback can invalidate a crossing. The destination still
+  requires arrival within tolerance.

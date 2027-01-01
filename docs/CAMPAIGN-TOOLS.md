@@ -123,6 +123,10 @@ then inspect `state` and a fresh frame before extending. Plans store XY.
 For manual routes, `th_ap follow X1 Y1 X2 Y2` accepts a short overshoot
 when the drive crosses the intermediate waypoint within `--via-tol`.
 The last point and standalone `goto` require arrival within `--tol`.
+`advance` uses the same crossing check with its own `--tolerance`. Look
+for `crossed` in the per-waypoint result. A fresh position must remain
+within that tolerance of the crossing endpoint after combat. The last
+waypoint still requires arrival within the requested radius.
 If the trail doubles back, inspect the minimap before retrying.
 
 Use `advance` for movement or `combat` for a separate encounter. Add
@@ -157,6 +161,15 @@ On a stall, height mismatch, map change or flag change, inspect the latest
 state and frame before choosing the next leg. A plan can set an optional
 `flag` starting with `GAME_F_` or `CHK_` to require that progress marker.
 
+## Stopping at a checkpoint
+
+The runner controls gameplay only. A session summary of `complete` means
+the runner finished cleanly. The campaign objective may still be open.
+After the save, snapshot and shutdown steps below, record the snapshot
+path, build, last verified map, unresolved trigger and next check in the
+handoff. Use the host's Goal pause control when available and requested.
+If the host only supports complete or blocked, leave unfinished work open.
+
 ## Preserve progress and finish
 
 ```bash
@@ -176,7 +189,7 @@ For both snapshot and watch mode, `--build DIR` takes precedence. Otherwise
 the tool looks for a local build under `port/out` using `run/launcher.log`,
 then falls back to `TOOHUMAN_BUILD_DIR` or the launcher default. The JSON
 result includes the selected build. If the checker is missing, pass
-`--build port/out/iceforest-20261227` if that directory contains an
+`--build port/out/ws-lift-20270101` if that directory contains an
 executable `check_save`. Set `TOOHUMAN_GAME_DATA_ROOT` for external game data.
 
 To monitor future changed writes, run `checkpoint --store "$store" --watch

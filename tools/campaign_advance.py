@@ -152,11 +152,17 @@ def advance(session, waypoints, *, checkpoint_map=None, flag=None, execute=False
             position = state["position"]
             distance = math.hypot(x - position[0], y - position[1])
             moved = distance > tolerance
+            after_state = state
             before = distance
             after = distance
+            crossing = None
             if moved:
-                session.go_to(x, y, tol=tolerance, max_cycles=cycles_per_batch,
-                              max_polls=max_polls, verbose=False)
+                intermediate = index < len(points)
+                arrived = session.go_to(x, y, tol=tolerance, max_cycles=cycles_per_batch,
+                                        max_polls=max_polls, verbose=False,
+                                        allow_crossing=intermediate)
+                if arrived and intermediate:
+                    crossing = getattr(session, "last_crossing", None)
                 after_state = _fresh_state(session)
                 guard = _guard_change(after_state, initial_map, initial_pawn, initial_flags, flag)
                 if guard:
@@ -177,9 +183,13 @@ def advance(session, waypoints, *, checkpoint_map=None, flag=None, execute=False
                             "completed_waypoints": index - 1, "batches": results}
                 after_pos = after_state["position"]
                 after = math.hypot(x - after_pos[0], y - after_pos[1])
-            if after <= tolerance:
+            # Only the actual drive segment can establish a crossing. Discard
+            # it if combat or a moving platform has since carried us away.
+            crossed = (crossing is not None and after > tolerance
+                       and math.dist(crossing, after_state["position"]) <= tolerance)
+            if after <= tolerance or crossed:
                 reached = True
-                results.append({"waypoint": index, "outcome": "reached",
+                results.append({"waypoint": index, "outcome": "crossed" if crossed else "reached",
                                 "batches": batch if moved else batch - 1, "distance": round(after, 1)})
                 break
             if not moved:

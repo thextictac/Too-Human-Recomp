@@ -5,6 +5,7 @@ import unittest
 from contextlib import redirect_stdout
 from io import StringIO
 
+from campaign_advance import advance
 from playtest_autopilot import Session
 from test_autopilot_movement import FakeSession
 
@@ -15,6 +16,10 @@ class QuantizedSession(FakeSession):
     def __init__(self, *args, step=48.0, **kwargs):
         super().__init__(*args, **kwargs)
         self.step = step
+
+    def player(self):
+        return {"status": "playing", "sequence": len(self.commands), "pawn": 1,
+                "position": list(self.xyz), "sample_age_seconds": 0.1}
 
     def _apply(self, lx=0.0, ly=0.0, polls=1, buttons=None, **kw):
         self.commands.append({"lx": int(lx), "ly": int(ly),
@@ -31,6 +36,27 @@ class QuantizedSession(FakeSession):
 
 
 class ShortLegs(unittest.TestCase):
+    def test_advance_accepts_only_intermediate_crossings(self):
+        fake = QuantizedSession(speed=48, step=48)
+        result = advance(fake, [(35, 0), (95, 0)], tolerance=10, execute=True,
+                         max_batches=1, cycles_per_batch=1)
+        self.assertTrue(result["ok"], result)
+        self.assertEqual([r["outcome"] for r in result["batches"]], ["crossed", "reached"])
+        self.assertLessEqual(abs(fake.xyz[0] - 95), 10)
+        result = advance(QuantizedSession(speed=48), [(35, 0)], tolerance=10,
+                         execute=True, max_batches=1, cycles_per_batch=1)
+        self.assertFalse(result["ok"])
+
+    def test_knockback_invalidates_crossing(self):
+        def knockback(session):
+            session.xyz[0] = 0
+            return {"ok": True}
+
+        result = advance(QuantizedSession(speed=48), [(35, 0), (95, 0)], tolerance=10,
+                         execute=True, combat=knockback, max_batches=1, cycles_per_batch=1)
+        self.assertEqual(result["waypoint"], 1)
+        self.assertEqual(result["outcome"], "stalled")
+
     def test_short_go_to_stops_inside_tolerance_without_jumping(self):
         fake = FakeSession(speed=48)
         with redirect_stdout(StringIO()):

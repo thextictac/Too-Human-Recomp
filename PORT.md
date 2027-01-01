@@ -1,8 +1,8 @@
 # Too Human native Linux port
 
-The Linux x86-64 build runs through Hall of Heroes and into Chapter 2.
-Ice Forest saves have reloaded through `w02_11`. The moving enemy on
-the upper platforms remains under investigation. Start with the
+Assisted Linux x86-64 testing cleared Hall of Heroes and Ice Forest.
+A World Serpent save reloaded in the Well Control Room. The latest
+upper-room save still needs a cold reload. Start with the
 [build instructions](README.md#building-from-source), [current handoff](docs/DEEPSEEK-HANDOFF.md)
 or [campaign tools](docs/CAMPAIGN-TOOLS.md).
 
@@ -246,14 +246,13 @@ the completed route. These checks do not start the game or Xvfb.
   near the entrance with 1,321 HP. The upper platform was reached after the
   last save. A Cyberspace save can return to the outdoor well with a different
   flag set. Verify progress by cold-loading a copy.
-- **Save confirmation needs a live recheck.** Run 20 wrote a valid save
-  despite a reported failure. The revised action checks the English dialog
-  title, waits for stable files and uses `check_save` when available.
-- **Ice Forest progression.** The roof puzzle and golden Lift gate are
-  solved. The next damage phase of the moving enemy is open. See the
-  [recorded positions and HP changes](docs/DEEPSEEK-HANDOFF.md#reproduce-the-first-four-damage-events).
-  The December 27 build adds the run 23 callback and a wider destructible
-  scan. Both still need live verification.
+- **Save verification.** Run 33 timed out during verification even though
+  the file passed a later native check. Inspect the file before retrying.
+  Run 34 verified the upper-room write at step 78.
+- **Campaign progression.** Run 30 used destructible telemetry to clear
+  Hod's elevated phases and finish Ice Forest. In the lower Turbine Barracks,
+  enter the reinforcement trigger before clearing the wave. Reloading
+  mid-encounter can leave the gate closed (AN-19).
 - **Some guest calls surface as `port-discovery` log entries.** The December 10
   campaign run recorded four; see [Known issues](docs/KNOWN-ISSUES.md#4-guest-dispatch-watch-list)
   for their locations and validation status.

@@ -324,6 +324,11 @@ end = 0x826C1DD0
 end = 0x823E3CE4
 [entrypoint.functions."0x823E1B18"]
 end = 0x823E1B24
+# Run 33 w03_02_entrancewell_pers call through vtable 0x820F3EA8 slot +0x6C
+# (guest_lr 0x829E3BC8). Twelve-byte virtual-base adjustor thunk
+# lwz r11,-4(r3); subf r3,r11,r3; b 0x8234F9B8; target already generated.
+[entrypoint.functions."0x823E3620"]
+end = 0x823E362C
 
 # Ice Forest w02_05/arena discovery calls (AN-9/AN-10; DEVLOG Session 83).
 # Exact retail bodies decoded from the image; each sits in a gap between
